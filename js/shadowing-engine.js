@@ -150,7 +150,7 @@
   // 지금 재생 중인 카드의 '멈춤' 함수(다른 카드를 누르면 앞 카드를 완전히 멈춰 소리 겹침 방지)
   let __activeShadowStop = null;
   let __activePracticeWrap = null; // 지금 연습 중인 문장 카드 (공부 시간을 피드백/교재로 나눠 재는 데 사용)
-  const ENGINE_VERSION = '2026-11-13a'; // 배포할 때마다 바꿔서, 기기마다 최신 코드인지 화면 맨 아래에서 확인할 수 있게 합니다.
+  const ENGINE_VERSION = '2026-11-30a'; // 배포할 때마다 바꿔서, 기기마다 최신 코드인지 화면 맨 아래에서 확인할 수 있게 합니다.
   // 화면 진단 표시(주소 끝 ?debug=1): 띵동·음성이 실제로 재생됐는지/막혔는지 오른쪽 아래에 보여줍니다.
   const __DEBUG_ON = /[?&]debug=1\b/.test(location.search);
   function __dbg(msg) {
@@ -844,6 +844,7 @@ const STT_DEBUG = /[?&]debug=1\b/.test(location.search); // 주소 끝에 &debug
     // 먼저 목소리를 키운 WAV(16kHz)로 보내요 — 멀리서·작게 말해도 잘 알아듣도록. (바꾸기 실패하면 원래 녹음 그대로)
     let boosted = null;
     try { boosted = await __toWav16k(blob, true); } catch (e) {}
+    const pronP = boosted && __pronWanted(targetText) ? __pronCheck(boosted, targetText) : null; // 🗣️ 받아쓰기와 동시에 발음 평가
     let res = boosted ? await __postSTT(boosted, 'audio/wav') : await __postSTT(blob, type);
     let note = boosted ? ' (소리 키움)' : '';
     if (!res.ok && boosted) { res = await __postSTT(blob, type); note = ' (원래 녹음 재시도)'; }
@@ -867,9 +868,88 @@ const STT_DEBUG = /[?&]debug=1\b/.test(location.search); // 주소 끝에 &debug
     if (n && __STT_HALLUCINATIONS.test(n) && !__sttNorm(targetText).includes(n)) {
       return { ok: false, error: 'no-speech', debug: dbg + (STT_DEBUG ? ` / 지어낸 말 걸러냄 "${text}"` : '') };
     }
-    return text ? { ok: true, heard: text } : { ok: false, error: 'no-speech', debug: dbg + (STT_DEBUG ? ` / 원문 "${data.raw || ''}" / 무음확률 ${JSON.stringify(data.noSpeechProb)}` : '') };
+    return text ? { ok: true, heard: text, pron: pronP ? await pronP : null } : { ok: false, error: 'no-speech', debug: dbg + (STT_DEBUG ? ` / 원문 "${data.raw || ''}" / 무음확률 ${JSON.stringify(data.noSpeechProb)}` : '') };
   }
 
+
+  // ── 🗣️ 발음 평가 (운영자 지시 2026-11-30) ──
+  // 받아쓰기(구글·Whisper)는 '말이 되는 문장'으로 알아서 고쳐 적어서 R/L · P/B 실수를 숨겨요(I eat lice → rice).
+  // 그래서 녹음을 Azure 발음 평가(/api/pron)에도 보내, R/L · P/B · F/V · W · TH 소리가 다르게 들린 단어는
+  // 맞게 받아써졌어도 틀린 단어로 세어 점수를 깎고, 「🗣️ 발음 주의」 안내를 보여줘요.
+  // 비용을 줄이려고: 그 문장을 두 번 연속 깨끗하게 말하면 이번 접속에서는 그 문장을 더 평가하지 않아요.
+  //   (서버에 Azure 열쇠가 없거나 로그인하지 않았으면 예전처럼 받아쓰기로만 채점해요)
+  const PRON_ENDPOINT = '/api/pron';
+  let __pronOff = false;
+  const __pronClean = new Map();
+  const __pronKey = t => String(t || '').toLowerCase().replace(/[^a-z']+/g, ' ').trim();
+  function __pronToken() { try { return localStorage.getItem('shadowing_member_token') || localStorage.getItem('shadowing_admin_token') || ''; } catch (e) { return ''; } }
+  function __pronWanted(text) {
+    if (__pronOff || !__pronToken()) return false;
+    const k = __pronKey(text);
+    if (!k || !/[rlpbfvw]|th/.test(k)) return false;
+    return (__pronClean.get(k) || 0) < 2;
+  }
+  async function __pronCheck(wav, text) {
+    if (!wav) return null;
+    try {
+      const r = await fetch(PRON_ENDPOINT, { method: 'POST', body: wav, headers: { 'Content-Type': 'audio/wav', 'X-Ref-Text': encodeURIComponent(String(text || '').slice(0, 400)), Authorization: 'Bearer ' + __pronToken() } });
+      const d = await r.json().catch(() => ({}));
+      if (!d || !d.ok) { if (r.status === 401 || (d && d.error === 'not_configured')) __pronOff = true; return null; }
+      const k = __pronKey(text);
+      __pronClean.set(k, (d.issues || []).length ? 0 : (__pronClean.get(k) || 0) + 1);
+      return d;
+    } catch (e) { return null; }
+  }
+  // 브라우저 인식(PC Chrome)은 소리 파일이 없어서, 소리 크기를 재려고 연 마이크로 같이 녹음해 둬요
+  function __makeCapture() {
+    let rec = null, chunks = [], done, started = false;
+    const blob = new Promise(r => { done = r; });
+    return {
+      blob,
+      start(stream) {
+        try {
+          const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+          const mt = types.find(t => { try { return MediaRecorder.isTypeSupported(t); } catch (e) { return false; } });
+          rec = new MediaRecorder(stream, mt ? { mimeType: mt } : undefined);
+          rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+          rec.onstop = () => done(chunks.length ? new Blob(chunks, { type: (rec.mimeType || 'audio/webm').split(';')[0] }) : null);
+          rec.start(); started = true;
+        } catch (e) { done(null); }
+      },
+      stop() { try { if (rec && rec.state !== 'inactive') rec.stop(); else if (!started) done(null); } catch (e) { done(null); } },
+    };
+  }
+  const __PRON_TIP = {
+    r: '혀끝을 어디에도 닿지 않게 뒤로 살짝 말아요', l: '혀끝을 윗니 뒤에 붙였다 떼요',
+    p: '입술을 붙였다가 바람을 「퍼」 터뜨려요(목은 울리지 않게)', b: '입술을 붙였다 떼며 목을 울려요',
+    f: '윗니를 아랫입술에 살짝 대고 바람을 내요', v: '윗니를 아랫입술에 대고 목을 울려요',
+    w: '입술을 동그랗게 「우」 모았다가 펴요', th: '혀끝을 윗니와 아랫니 사이에 살짝 물어요',
+  };
+  function __pronNote(list) {
+    const esc = escapeHTML;
+    return '<div class="pron-note">🗣️ <b>발음 주의</b> — ' + list.map(x => `<b>${esc(x.word)}</b>: ${esc(x.sound)} 소리가 ${x.heardAs && x.confusable ? esc(x.heardAs) + '처럼 들려요' : '정확하지 않아요'}${__PRON_TIP[x.sound] ? ` <span class="pron-tip">(${esc(__PRON_TIP[x.sound])})</span>` : ''}`).join('<br>') + '</div>';
+  }
+  // 받아쓰기 채점 결과(base: compareWords) + 발음 평가 → 다르게 들린 단어를 틀린 단어로 세고 안내를 붙여요
+  function __applyPron(base, pron) {
+    if (!base || !pron || !pron.issues || !pron.issues.length || !base.total) return base;
+    let html = base.html; const hit = [];
+    pron.issues.forEach(x => {
+      const w = escapeHTML(String(x.word || '')).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (!w) return;
+      const re = new RegExp('<span class="w-ok">(' + w + ')</span>', 'i');
+      if (re.test(html)) { html = html.replace(re, '<span class="w-miss w-pron">$1</span>'); hit.push(x); }
+    });
+    if (!hit.length) return base;
+    const matched = Math.max(0, base.matched - hit.length);
+    return Object.assign({}, base, { html: html + __pronNote(hit), matched, score: Math.round((matched / base.total) * 100), pron: hit });
+  }
+  try {
+    const st = document.createElement('style');
+    st.textContent = '.w-miss.w-pron{text-decoration:underline wavy #E65100;background:#FFF3E0;color:#E65100;}'
+      + '.pron-note{margin-top:6px;padding:6px 10px;border-radius:8px;background:#FFF3E0;color:#BF360C;font-size:.85rem;line-height:1.55;}'
+      + '.pron-note .pron-tip{color:#8D6E63;font-size:.8rem;}';
+    (document.head || document.documentElement).appendChild(st);
+  } catch (e) {}
 
   // ── 말이 끝나면 녹음 일찍 멈추기 ──
   // 예전엔 문장 길이로 정한 시간(예: 6초)을 다 채워 녹음해서 다 말한 뒤에도 기다려야 했어요.
@@ -976,16 +1056,28 @@ const STT_DEBUG = /[?&]debug=1\b/.test(location.search); // 주소 끝에 &debug
   // 학생 목소리가 멈추고 SILENCE_MS 뒤 바로 인식을 끝내요 (결과는 끝낸 순간까지 들은 말). 돌려주는 함수로 정리해요.
   function __stopRecognitionOnSilence(recognition, silenceMs, extra) {
     let stream = null, stopWatch = null, closed = false;
-    const cleanup = () => { closed = true; try { stopWatch && stopWatch(); } catch (e) {} if (stream) stream.getTracks().forEach(t => { try { t.stop(); } catch (e) {} }); };
+    const cap = extra && extra.capture; // 🗣️ 발음 평가용 녹음
+    const cleanup = () => { closed = true; try { stopWatch && stopWatch(); } catch (e) {} if (cap) cap.stop(); if (stream) stream.getTracks().forEach(t => { try { t.stop(); } catch (e) {} }); };
     if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
       navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } }).then(st => {
         if (closed) { st.getTracks().forEach(t => t.stop()); return; }
         stream = st;
+        if (cap) cap.start(st);
         stopWatch = __watchSilence(st, () => { try { recognition.stop(); } catch (e) {} }, { peak: 0, measured: false }, silenceMs, extra);
-      }).catch(() => {}); // 따로 못 재면 Chrome이 스스로 끝낼 때까지 기다려요
+      }).catch(() => { if (cap) cap.stop(); }); // 따로 못 재면 Chrome이 스스로 끝낼 때까지 기다려요
     }
+    if (cap && !(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) cap.stop();
     return cleanup;
   }
+  // 브라우저 인식 결과에 발음 평가 약속(pronP)을 붙여요 — 녹음 → WAV → /api/pron
+  function __attachPron(result, cap, text) {
+    if (!cap) return result;
+    cap.stop(); // 아직 녹음 중이면 멈춰서 파일을 만들어요 (이미 멈췄으면 아무 일도 안 해요)
+    if (!result || !result.ok) return result;
+    result.pronP = cap.blob.then(b => (b ? __toWav16k(b, true).catch(() => null) : null)).then(w => __pronCheck(w, text)).catch(() => null);
+    return result;
+  }
+  const __withTimeout = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(null), ms))]);
 
   function recordAndTranscribe(targetText, onReady, opts) {
     return new Promise(async (resolve) => {
@@ -1291,7 +1383,7 @@ const STT_DEBUG = /[?&]debug=1\b/.test(location.search); // 주소 끝에 &debug
     while (j < hw.length) { html += span('w-extra', hw[j]); j++; }
 
     const score = tw.length ? Math.round((matched / tw.length) * 100) : 0;
-    return { score, html };
+    return { score, html, matched, total: tw.length };
   }
 
 
@@ -1331,7 +1423,7 @@ const STT_DEBUG = /[?&]debug=1\b/.test(location.search); // 주소 끝에 &debug
     const compareEl = wrap.querySelector('.word-compare');
 
     let runState = { stopped: true, activeRecognition: null };
-    let shadowingCount = 0;
+    let shadowingCount = 0, attemptSeq = 0;
     let practiceSession = '';
     function reportAttempt(rec) {
       if (typeof onAttempt !== 'function') return;
@@ -1356,13 +1448,15 @@ const STT_DEBUG = /[?&]debug=1\b/.test(location.search); // 주소 끝에 &debug
     function runBrowserRecognition(onReady) {
       return new Promise((resolve) => {
         let settled = false, heard = null, lastError = null;
-        const settle = (val) => { if (!settled) { settled = true; clearTimeout(hardStop); resolve(val); } };
+        const settle = (val) => { if (!settled) { settled = true; clearTimeout(hardStop); resolve(__attachPron(val, cap, targetText)); } }; // 🗣️ 발음 평가 붙이기
 
         const recognition = getSharedRecognition();
         runState.activeRecognition = recognition;
         // 긴 문장도 끝까지: Chrome이 짧게 쉬는 곳에서 스스로 끝내지 않게 이어 듣고, 말하는 동안 글자를 받아 끝 단어까지 말했는지 알아봐요
         const patient = patientFor(targetText);
         patient.state = { said: false };
+        const cap = __pronWanted(targetText) ? __makeCapture() : null; // 🗣️ 발음 평가용으로 같이 녹음
+        patient.capture = cap;
         recognition.continuous = true;
         recognition.interimResults = true;
 
@@ -1480,12 +1574,22 @@ const STT_DEBUG = /[?&]debug=1\b/.test(location.search); // 주소 끝에 &debug
 
             heardEl.style.display = 'block';
             heardEl.textContent = `👂 인식된 발음 (${i}/${count}): "${result.heard}"`;
-            const { score, html } = compareWords(speechText(targetText), result.heard); // 한글 메모는 채점에서 빼요
-            compareEl.innerHTML = html;
-            scoreBadge.style.display = 'inline-flex';
-            scoreBadge.textContent = `일치도 ${score}%`;
-            scoreBadge.className = 'score-badge ' + (score >= 85 ? 'good' : score >= 60 ? 'mid' : 'bad');
-            reportAttempt({ mode: 'mic', ok: true, heard: result.heard, score, rep: i, of: count });
+            const base = compareWords(speechText(targetText), result.heard); // 한글 메모는 채점에서 빼요
+            const showScore = (r) => {
+              compareEl.innerHTML = r.html;
+              scoreBadge.style.display = 'inline-flex';
+              scoreBadge.textContent = `일치도 ${r.score}%`;
+              scoreBadge.className = 'score-badge ' + (r.score >= 85 ? 'good' : r.score >= 60 ? 'mid' : 'bad');
+            };
+            // 🗣️ 발음 평가: 서버 받아쓰기는 이미 결과가 왔고, PC Chrome은 조금 뒤에 와요 → 오면 점수를 고쳐 보여주고 기록해요
+            const seq = ++attemptSeq;
+            const finish = (pron) => {
+              const r = __applyPron(base, pron);
+              if (seq === attemptSeq) showScore(r);
+              reportAttempt({ mode: 'mic', ok: true, heard: result.heard, score: r.score, rep: i, of: count });
+            };
+            if (result.pronP) { showScore(base); __withTimeout(result.pronP, 6000).then(finish); }
+            else finish(result.pron);
             silentStreak = 0; failStreak = 0;
           } else {
             reportAttempt({ mode: 'mic', ok: false, error: result.error || result.code || 'fail', rep: i, of: count });
@@ -2170,12 +2274,15 @@ const STT_DEBUG = /[?&]debug=1\b/.test(location.search); // 주소 끝에 &debug
     opts = opts || {};
     return new Promise((resolve) => {
       let settled = false, heard = null, lastError = null;
-      const settle = (val) => { if (!settled) { settled = true; clearTimeout(hardStop); __standaloneActive = null; resolve(val); } };
+      const settle = (val) => { if (!settled) { settled = true; clearTimeout(hardStop); __standaloneActive = null; resolve(__attachPron(val, cap, opts.target)); } };
       if (!__standaloneRec) { __standaloneRec = new SpeechRecognitionCtor(); __standaloneRec.lang = 'en-US'; __standaloneRec.maxAlternatives = 1; }
       const recognition = __standaloneRec;
       // 영상 쉐도잉: 말하는 동안 글자를 받아서 문장 끝 단어까지 말했는지 알아봐요
       recognition.interimResults = !!(opts.patient && opts.patient.targetMs);
       if (opts.patient) opts.patient.state = { said: false };
+      const cap = opts.target && __pronWanted(opts.target) ? __makeCapture() : null; // 🗣️ 발음 평가용으로 같이 녹음
+      const watchOpts = Object.assign({}, opts.patient || {}, { capture: cap });
+      if (opts.patient) Object.defineProperty(watchOpts, 'state', { get: () => opts.patient.state }); // 끝 단어 확인 표시는 그대로 공유
       // 끝까지 기다리기(영상 쉐도잉): Chrome이 짧게 쉬는 곳에서 스스로 끝내지 않게 이어 듣고, 끝은 우리 소리 감시가 정해요
       recognition.continuous = !!opts.patient;
       let stopOnSilence = null;
@@ -2184,7 +2291,7 @@ const STT_DEBUG = /[?&]debug=1\b/.test(location.search); // 주소 끝에 &debug
       recognition.onstart = async () => {
         if (onReady) onReady();
         if (opts.beepOnReady) { try { await ((opts.beepFn) || playBeep)(); } catch (e) {} } // 삐가 끝난 뒤부터 목소리를 재요
-        if (!settled) stopOnSilence = __stopRecognitionOnSilence(recognition, opts.silenceMs || SILENCE_MS, opts.patient);
+        if (!settled) stopOnSilence = __stopRecognitionOnSilence(recognition, opts.silenceMs || SILENCE_MS, opts.patient ? watchOpts : { capture: cap });
       };
       recognition.onresult = (event) => {
         heard = Array.from(event.results).map(r => r[0].transcript).join(' ').replace(/\s+/g, ' ').trim() || heard;
@@ -2210,7 +2317,8 @@ const STT_DEBUG = /[?&]debug=1\b/.test(location.search); // 주소 끝에 &debug
       if (noteBrowserSTTResult(result)) result.switchedToServer = true;
     }
     if (result.ok) {
-      const { score, html } = compareWords(targetText, result.heard);
+      const pron = result.pronP ? await __withTimeout(result.pronP, 5000) : result.pron; // 🗣️ 발음 평가
+      const { score, html } = __applyPron(compareWords(targetText, result.heard), pron);
       return { ok: true, heard: result.heard, score, html };
     }
     const msg = (result.error === 'not-allowed' || result.error === 'service-not-allowed')
@@ -2228,7 +2336,7 @@ const STT_DEBUG = /[?&]debug=1\b/.test(location.search); // 주소 끝에 &debug
     const type = (blob.type || 'audio/webm').split(';')[0];
     const result = await __serverTranscribe(blob, type, targetText, '');
     if (result.ok) {
-      const { score, html } = compareWords(targetText, result.heard);
+      const { score, html } = __applyPron(compareWords(targetText, result.heard), result.pron); // 🗣️ 발음 평가
       return { ok: true, heard: result.heard, score, html };
     }
     const msg = result.error === 'no-speech'

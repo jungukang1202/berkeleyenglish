@@ -83,3 +83,9 @@
 - 🔔 공부 알림으로 넓힘(운영자 지시 2026-11-28): **모든 학생**의 💬 수업 피드백·📖 교재(`practice-summary` 횟수 증가, `book-…-uN`)·🎬 영상·🎥 수업영상(`video-progress` 오늘 바뀜) → 회차/단원/영상마다 하루 한 번, 학생별로 묶어 원장님 휴대폰으로(`act-state`·`act-day`·`done-queue`). 예전 `done-seen`은 안 써요.
 - 👪 학부모 번호(선택, 운영자 지시 2026-11-28): 학생마다 `phones[아이디].parent`. 아이가 공부하면 그 학부모에게 그 아이 것만(`PHRASES.parentOne`), 원장님 알림은 그대로(모든 학생 한 통). 관리자 「학부모 번호가 있으면 학부모님께도」(`notify.parents`, 기본 켬)로 끄고 켜요. 학생 번호 없이 학부모 번호만 넣어도 돼요.
 - ⏰ 두 번 보내기(운영자 지시 2026-11-28): **1차 오후 5시**(하라고, 선택 권장 덧붙임) → 그때 다시 확인해서 **그래도 안 했으면 2차 오후 9시**(꼭 하라고, `PHRASES.greet2`·`feedback2`, 선택 권장 없음). 보낸 표시 `sent/날짜`의 `아이디`(1차)·`아이디#2`(2차). 설정 `daily.hour`·`second`·`hour2` — 2차가 없던 예전 설정은 17·21로 바뀌어요.
+
+## 🗣️ 발음 평가 (운영자 지시 2026-11-30)
+
+- 받아쓰기(구글·Whisper)는 '말이 되는 문장'으로 고쳐 적어서 R/L·P/B 실수를 숨겨요(I eat lice → rice). 그래서 녹음을 **Azure 발음 평가**(`netlify/functions/pron.mjs`, `/api/pron`)에도 보내요.
+- 서버: 정답 문장(`X-Ref-Text`) + 16kHz WAV → Azure 음소 점수(`PhonemeAlphabet: IPA`, `NBestPhonemeCount: 5`). R/L·P/B·F/V·W·TH 소리(`FOCUS`)가 정확도 `PRON_PHONEME_BAD`(기본 55) 아래이고 가장 그럴듯한 소리가 다르면 그 단어를 `issues`로. 로그인한 회원·관리자만, 학생 한 명 하루 `PRON_DAILY_LIMIT`(기본 80)번까지(저장소 `pron-usage`). 환경 변수 `AZURE_SPEECH_KEY` + `AZURE_SPEECH_REGION`(또는 `AZURE_SPEECH_ENDPOINT`) — 없으면 예전처럼 받아쓰기로만 채점.
+- 엔진(`js/shadowing-engine.js`): 서버 받아쓰기는 받아쓰기와 **동시에** 평가, PC Chrome은 소리 크기 재는 마이크로 같이 녹음(`__makeCapture`)해서 뒤에 평가(결과가 오면 점수를 고쳐 보여주고 기록). `__applyPron`: 다르게 들린 단어는 **틀린 단어로 세어 점수를 깎고**(`w-miss w-pron`, 주황 물결 밑줄) 「🗣️ 발음 주의 — rice: r 소리가 l처럼 들려요 (혀끝을…)」 안내. 그 문장을 두 번 연속 깨끗하게 말하면 이번 접속에서는 그 문장을 더 평가하지 않아요(비용). 피드백·교재·영상·수업영상 쉐도잉 모두(`listenAndScore`·`scoreRecording`도).

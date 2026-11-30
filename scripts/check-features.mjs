@@ -218,6 +218,13 @@ has('member.html', 'data-hub="highlight"', '학생 화면: ✂️ 수업영상 �
 has('member.html', "setHubShown('highlight', highlightsCache.length > 0);", '학생 화면: 넣어 준 하이라이트가 있을 때만 글상자');
 has('member.html', 'data-hldl=', '학생 화면: 하이라이트 보기 · 내려받기');
 
+console.log('— 🗣️ 발음 평가 (운영자 지시 2026-11-30) —');
+has('js/shadowing-engine.js', "const PRON_ENDPOINT = '/api/pron';", '발음 평가: Azure 발음 평가 서버로 보내기');
+has('js/shadowing-engine.js', 'function __applyPron(base, pron)', '발음 평가: R/L·P/B 등이 다르게 들린 단어는 틀린 단어로 세어 점수 깎기');
+has('js/shadowing-engine.js', '🗣️ <b>발음 주의</b>', '발음 평가: 「🗣️ 발음 주의」 안내');
+has('netlify/functions/pron.mjs', "'ɹ': ['l', 'w'], 'r': ['l', 'w'], 'l': ['ɹ', 'r'],", '서버: R/L · P/B · F/V · W · TH 소리 살피기');
+has('netlify/functions/pron.mjs', "requireAuth(req, 'member') || requireAuth(req, 'admin')", '서버: 발음 평가는 로그인한 사람만(비용)');
+
 console.log('— 버전 —');
 const ver = JSON.parse(read('version.json')).version;
 ok((engine.match(/const ENGINE_VERSION = '([^']+)'/) || [])[1] === ver, `ENGINE_VERSION = version.json (${ver})`);

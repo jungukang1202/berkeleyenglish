@@ -6,7 +6,7 @@
   "netlify/functions/member-highlights.mjs": "8d5920fb9f9bba13",
   "netlify/functions/highlight-stream.mjs": "6021dfe9a5d56115",
   "netlify/functions/admin-lesson-highlight.mjs": "c64a20c1d1fadce4",
-  "js/shadowing-engine.js": "d00220f8abbb171b",
+  "js/shadowing-engine.js": "effd42412d1f9ca8",
   "js/study-time.js": "3b463dd952da6ba0",
   "member.html": "c7d869c4cf79c735",
   "netlify/functions/stt.mjs": "939ba330379a9f3c",
