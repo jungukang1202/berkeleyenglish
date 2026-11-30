@@ -150,7 +150,7 @@
   // 지금 재생 중인 카드의 '멈춤' 함수(다른 카드를 누르면 앞 카드를 완전히 멈춰 소리 겹침 방지)
   let __activeShadowStop = null;
   let __activePracticeWrap = null; // 지금 연습 중인 문장 카드 (공부 시간을 피드백/교재로 나눠 재는 데 사용)
-  const ENGINE_VERSION = '2026-11-30a'; // 배포할 때마다 바꿔서, 기기마다 최신 코드인지 화면 맨 아래에서 확인할 수 있게 합니다.
+  const ENGINE_VERSION = '2026-11-30b'; // 배포할 때마다 바꿔서, 기기마다 최신 코드인지 화면 맨 아래에서 확인할 수 있게 합니다.
   // 화면 진단 표시(주소 끝 ?debug=1): 띵동·음성이 실제로 재생됐는지/막혔는지 오른쪽 아래에 보여줍니다.
   const __DEBUG_ON = /[?&]debug=1\b/.test(location.search);
   function __dbg(msg) {
@@ -947,7 +947,14 @@ const STT_DEBUG = /[?&]debug=1\b/.test(location.search); // 주소 끝에 &debug
     const st = document.createElement('style');
     st.textContent = '.w-miss.w-pron{text-decoration:underline wavy #E65100;background:#FFF3E0;color:#E65100;}'
       + '.pron-note{margin-top:6px;padding:6px 10px;border-radius:8px;background:#FFF3E0;color:#BF360C;font-size:.85rem;line-height:1.55;}'
-      + '.pron-note .pron-tip{color:#8D6E63;font-size:.8rem;}';
+      + '.pron-note .pron-tip{color:#8D6E63;font-size:.8rem;}'
+      // 「🔎 왜 틀렸을까요?」 접어서 보여주기 (운영자 지시 2026-11-30)
+      + '.explain-fold>summary{cursor:pointer;list-style:none;white-space:normal;}'
+      + '.explain-fold>summary::-webkit-details-marker{display:none;}'
+      + '.explain-fold .explain-hint{font-size:.78rem;color:#8D6E63;font-weight:400;margin-left:4px;}'
+      + '.explain-fold[open] .explain-hint{display:none;}'
+      + '.explain-fold .explain-body{margin-top:6px;}'
+      + '.variant-item .kr-meaning{margin:2px 0 6px;}';
     (document.head || document.documentElement).appendChild(st);
   } catch (e) {}
 
@@ -2090,10 +2097,21 @@ const STT_DEBUG = /[?&]debug=1\b/.test(location.search); // 주소 끝에 &debug
         vLine.className = 'o-line';
         vLine.textContent = `➜ ${vText}`;
         vEl.appendChild(vLine);
+        // 🇰🇷 한글 뜻 (운영자 지시 2026-11-30) — 번역은 펼쳤을 때 불러와요(문장마다 4개씩 한꺼번에 번역하지 않게)
+        const kr = document.createElement('div');
+        kr.className = 'kr-meaning';
+        kr.innerHTML = '🇰🇷 뜻: <span class="kr-text">번역 중...</span>';
+        kr.querySelector('.kr-text').dataset.text = vText;
+        vEl.appendChild(kr);
         vEl.appendChild(buildShadowingControls(vText, onAttempt));
         body.appendChild(vEl);
       });
+      if (variantWrap.open) loadVariantMeanings();
     }
+    function loadVariantMeanings() {
+      body.querySelectorAll('.kr-text[data-text]').forEach(sp => { const t = sp.dataset.text; delete sp.dataset.text; loadTranslationInto(sp, t); });
+    }
+    variantWrap.addEventListener('toggle', () => { if (variantWrap.open) loadVariantMeanings(); });
 
     paint(initialVariants, initialIsAI);
 
@@ -2188,7 +2206,7 @@ const STT_DEBUG = /[?&]debug=1\b/.test(location.search); // 주소 끝에 &debug
               ${counts ? '<div class="study-count"></div>' : ''}
               <div class="o-line">✓ ${escapeHTML(o)}</div>
               <div class="kr-meaning">🇰🇷 뜻: <span class="kr-text">번역 중...</span></div>
-              ${explanation ? `<div class="explain-block">🔎 <b>왜 틀렸을까요?</b> ${escapeHTML(explanation)}</div>` : ''}
+              ${explanation ? `<details class="explain-block explain-fold"><summary>🔎 <b>왜 틀렸을까요?</b> <span class="explain-hint">눌러서 보기 ▾</span></summary><div class="explain-body">${escapeHTML(explanation)}</div></details>` : ''}
             </div>
           </div>
         `;

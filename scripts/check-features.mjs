@@ -225,6 +225,9 @@ has('js/shadowing-engine.js', '🗣️ <b>발음 주의</b>', '발음 평가: �
 has('netlify/functions/pron.mjs', "'ɹ': ['l', 'w'], 'r': ['l', 'w'], 'l': ['ɹ', 'r'],", '서버: R/L · P/B · F/V · W · TH 소리 살피기');
 has('netlify/functions/pron.mjs', "requireAuth(req, 'member') || requireAuth(req, 'admin')", '서버: 발음 평가는 로그인한 사람만(비용)');
 
+has('js/shadowing-engine.js', '<details class="explain-block explain-fold"><summary>🔎 <b>왜 틀렸을까요?</b>', '「🔎 왜 틀렸을까요?」는 접어서 보여주기');
+has('js/shadowing-engine.js', "kr.innerHTML = '🇰🇷 뜻: <span class=\"kr-text\">번역 중...</span>';", '비슷한 표현 4개에도 한글 뜻(펼치면 번역)');
+
 console.log('— 버전 —');
 const ver = JSON.parse(read('version.json')).version;
 ok((engine.match(/const ENGINE_VERSION = '([^']+)'/) || [])[1] === ver, `ENGINE_VERSION = version.json (${ver})`);
