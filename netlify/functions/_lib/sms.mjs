@@ -467,7 +467,8 @@ export async function notifyDone() {
   for (const [u, list] of byUser) {
     let name = ''; try { name = await memberDisplayName(u); } catch (e) {}
     list.sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
-    lines.push({ username: u, name: name || u, what: [...new Set(list.map(x => x.item))].join(' · ') });
+    // 이름(아이디)로 보여줘요 — 이름이 같은 학생도 구별되게 (운영자 지시 2026-12-01)
+    lines.push({ username: u, name: name && name !== u ? `${name}(${u})` : u, what: [...new Set(list.map(x => x.item))].join(' · ') });
   }
   // 사람이 보낸 것처럼 부드러운 말투로, 표현은 다양하게(운영자 지시 2026-11-28)
   const seed = Date.now();
