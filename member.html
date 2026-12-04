@@ -8,6 +8,12 @@
 <meta name="color-scheme" content="light">
 <link rel="icon" type="image/png" href="images/버클리원어민영어회화-badge.png">
 <title>내 쉐도잉 연습 | 버클리원어민영어회화</title>
+<!-- 🔔 휴대폰 웹 알림 · 홈 화면 앱 (운영자 지시 2026-12-04) -->
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/images/icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="버클리 쉐도잉">
 <style>
   :root{
     --bg:#FAF6EC; --panel:#FFFFFF; --panel2:#FFFFFF; --border:#EAE1C8;
@@ -1287,5 +1293,6 @@ try { document.getElementById('engineVersion').textContent = '버전 ' + Shadowi
 
 if (getToken()) showPractice(); else showLogin();
 </script>
+<script src="js/push.js?v=20261204a"></script>
 </body>
 </html>

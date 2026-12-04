@@ -61,6 +61,8 @@ Disallow: /shadowing
 Disallow: /shadowing.html
 Disallow: /apply
 Disallow: /apply.html
+Disallow: /inbox
+Disallow: /inbox.html
 Disallow: /api/
 Disallow: /.netlify/
 Disallow: /version.json

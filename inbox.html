@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex, noai, noimageai">
+<title>📬 받은 알림 | 버클리원어민영어회화</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/images/icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#003262">
+<style>
+  /* 📬 받은 알림 화면 (운영자 지시 2026-12-04) — 알림을 누르면 내용이 사라지니까 여기서 다시 봐요 */
+  :root{ --navy:#003262; --orange:#E65100; --bg:#FFFDF7; --text:#1B2A4E; --muted:#6B7280; }
+  *{ box-sizing:border-box; }
+  body{ margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif; line-height:1.6; }
+  header{ background:var(--navy); color:#fff; padding:14px 16px; }
+  header a{ color:#fff; text-decoration:none; font-weight:700; }
+  .wrap{ max-width:640px; margin:0 auto; padding:16px; }
+  .now{ background:#FFF3E0; border:3px solid var(--orange); border-radius:16px; padding:18px; margin:6px 0 18px; }
+  .now h2{ margin:0 0 8px; color:var(--orange); font-size:1.15rem; }
+  .now .msg{ font-size:1.25rem; font-weight:800; word-break:keep-all; white-space:pre-line; }
+  .now .when{ color:var(--muted); font-size:.85rem; margin-top:8px; }
+  .go{ display:block; text-align:center; margin-top:14px; background:var(--orange); color:#fff; font-weight:800; font-size:1.1rem; padding:14px; border-radius:12px; text-decoration:none; }
+  h3{ margin:18px 0 8px; font-size:1rem; }
+  .item{ background:#fff; border:1px solid #E5E7EB; border-radius:12px; padding:10px 12px; margin:8px 0; }
+  .item .meta{ font-size:.8rem; color:var(--muted); display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  .tag{ background:#E8EAF6; color:#303F9F; border-radius:6px; padding:0 6px; font-weight:700; }
+  .new{ background:#FFE0B2; color:var(--orange); border-radius:6px; padding:0 6px; font-weight:800; }
+  .item .t{ margin-top:2px; word-break:keep-all; }
+  .empty{ color:var(--muted); font-size:.9rem; padding:10px 0; }
+  .hidden{ display:none !important; }
+</style>
+</head>
+<body>
+<header><a href="/member">← 🗣️ 내 쉐도잉 연습으로</a></header>
+<div class="wrap">
+  <div class="now hidden" id="now">
+    <h2>🔔 방금 받은 알림</h2>
+    <div class="msg" id="nowMsg"></div>
+    <div class="when" id="nowWhen"></div>
+    <a class="go" href="/member">📚 지금 공부하러 가기 ▶</a>
+  </div>
+  <h3>📬 지금까지 받은 알림</h3>
+  <div id="list"><div class="empty">불러오는 중…</div></div>
+</div>
+<script>
+(function () {
+  const TOKEN_KEY = 'shadowing_member_token', SEEN_KEY = 'push_inbox_seen';
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
+  const when = iso => { const d = new Date(iso); if (isNaN(d)) return ''; return `${d.getMonth() + 1}월 ${d.getDate()}일 (${DAYS[d.getDay()]}) ${d.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}`; };
+  const ls = { get(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+
+  function showNow() {
+    const h = new URLSearchParams((location.hash || '').replace(/^#/, ''));
+    const t = h.get('t');
+    if (!t) { $('now').classList.add('hidden'); return; }
+    $('nowMsg').textContent = t;
+    $('nowWhen').textContent = (h.get('w') === 'p' ? '👪 학부모님께 · ' : '') + when(h.get('at') || '');
+    $('now').classList.remove('hidden');
+  }
+  async function loadList() {
+    const tok = ls.get(TOKEN_KEY);
+    if (!tok) { $('list').innerHTML = '<div class="empty">로그인하면 지금까지 받은 알림을 볼 수 있어요. <a href="/member">로그인하러 가기</a></div>'; return; }
+    try {
+      const r = await fetch('/api/member-push', { headers: { Authorization: 'Bearer ' + tok } });
+      if (!r.ok) throw new Error(r.status);
+      const d = await r.json();
+      const all = [].concat((d.inbox.s || []).map(x => Object.assign({ w: 's' }, x)), (d.inbox.p || []).map(x => Object.assign({ w: 'p' }, x))).sort((a, b) => (a.at < b.at ? 1 : -1));
+      const seen = ls.get(SEEN_KEY);
+      $('list').innerHTML = all.length ? all.map(x => `<div class="item"><div class="meta">${x.at > seen ? '<span class="new">🆕</span>' : ''}<span>${esc(when(x.at))}</span>${x.w === 'p' ? '<span class="tag">👪 학부모님께</span>' : ''}</div><div class="t">${esc(x.text)}</div></div>`).join('') : '<div class="empty">아직 받은 알림이 없어요.</div>';
+      if (all.length) ls.set(SEEN_KEY, all[0].at);
+    } catch (e) { $('list').innerHTML = '<div class="empty">알림을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.</div>'; }
+  }
+  showNow(); loadList();
+  window.addEventListener('hashchange', () => { showNow(); loadList(); });
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+})();
+</script>
+</body>
+</html>

@@ -12,7 +12,8 @@
   const md = d => d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : '';
   const pretty = e => { const d = String(e || '').replace(/^\+82/, '0'); return d.length === 11 ? `${d.slice(0, 3)}-${d.slice(3, 7)}-${d.slice(7)}` : d; };
   const KIND = { daily: '⏰ 자동', manual: '▶️ 지금 보내기', test: '🧪 시험', done: '🔔 공부 알림' };
-  const STATE = { Pending: '⏳ 기다리는 중', Processed: '📤 휴대폰이 받음', Sent: '✅ 보냄', Delivered: '✅ 받음', Failed: '⚠️ 실패' };
+  const STATE = { Pending: '⏳ 기다리는 중', Processed: '📤 휴대폰이 받음', Sent: '✅ 보냄', Delivered: '✅ 받음', Failed: '⚠️ 실패', Push: '🔔 알림으로 보냄(무료)' };
+  let push = { counts: { students: {}, parents: {}, admin: 0 }, endpoints: [], publicKey: '' };
   const status = (el, msg, kind) => { el.textContent = msg; el.className = 'status' + (kind ? ' ' + kind : ''); };
   let data = null;
 
@@ -22,6 +23,18 @@
     <div class="card-desc">학원 휴대폰(안드로이드)의 <b>SMS Gateway</b> 앱이 학생에게 <b>진짜 문자</b>를 보내요. 학생 휴대폰은 아이폰·갤럭시 모두 받아요.
       학원 휴대폰은 <b>켜 두고 인터넷에 연결</b>해 두세요(충전기에 꽂아 두면 좋아요).</div>
     <div id="smsState" style="margin:8px 0; font-weight:700;"></div>
+
+    <div id="pushPanel" style="background:#FFF3E0; border:2px solid #E65100; border-radius:12px; padding:10px 12px; margin:8px 0 12px;">
+      <b>🔔 휴대폰 웹 알림 (무료)</b>
+      <div style="font-size:0.85rem; color:#5D4037; margin:2px 0 6px;">알림을 켠 사람에게는 문자 대신 휴대폰 알림이 먼저 가요(돈이 안 들어요). 알림이 안 갈 때만 문자로 보내요. 학생·학부모는 학생 화면 「🔔 공부 알림 받기」에서 켜요.</div>
+      <div id="pushCounts" style="font-weight:700;"></div>
+      <div class="row" style="gap:6px; flex-wrap:wrap; margin-top:6px;">
+        <button class="btn-primary btn-small" id="pushAdminOn">🔔 이 기기에서 원장님 알림 받기</button>
+        <button class="btn-ghost btn-small" id="pushAdminTest">🧪 시험 알림</button>
+        <button class="btn-ghost btn-small" id="pushAdminOff">이 기기 알림 끄기</button>
+        <span class="status" id="pushAdminStatus" style="margin:0;"></span>
+      </div>
+    </div>
 
     <h3 class="sub-h">📇 학생 전화번호</h3>
     <div class="card-desc" style="margin-top:0;"><b>학생 번호</b>: 「받기」를 켜면 공부 안내 문자가 가요. <b>학부모 번호(선택)</b>: 아이가 쉐도잉을 하면 학부모님께 알려 드려요(자기 아이 것만).</div>
@@ -99,6 +112,19 @@
     }
     $('smsState').innerHTML = html;
   }
+  function pushBadge(u) {
+    const s = push.counts.students[u] || 0, p = push.counts.parents[u] || 0;
+    if (!s && !p) return '';
+    return `<span style="font-size:0.72rem; color:#E65100; font-weight:700; white-space:nowrap;" title="휴대폰 알림을 켠 기기 수">${s ? '🔔 학생 ' + s : ''}${s && p ? ' · ' : ''}${p ? '🔔 학부모 ' + p : ''}</span>`;
+  }
+  function renderPush() {
+    const c = push.counts, ns = Object.keys(c.students).length, np = Object.keys(c.parents).length;
+    $('pushCounts').textContent = `알림을 켠 학생 ${ns}명 · 학부모 ${np}명 · 원장님 기기 ${c.admin}대`;
+  }
+  async function loadPush() {
+    try { push = await apiFetch('/api/admin-push'); } catch (e) {}
+    renderPush();
+  }
   function renderPhones() {
     const phones = data.phones || {};
     const list = [...new Set(members().map(m => m.username).concat(Object.keys(phones)))].sort();
@@ -108,8 +134,9 @@
       return `<div style="display:flex; gap:6px; align-items:center; padding:6px 8px; border:1px solid #e3e3e3; border-radius:10px;">
         <span style="flex:1; font-weight:700; font-size:0.85rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${esc(u)}">${esc(u)}${nameOf(u) ? ` <span style="font-weight:400; color:var(--muted);">${esc(nameOf(u))}</span>` : ''}</span>
         <input type="tel" data-u="${esc(u)}" class="smsPhone" value="${esc(pretty(p.phone))}" placeholder="학생 010-…" title="학생 번호 — 공부 안내 문자" style="width:122px; margin:0; padding:6px 8px;">
-        <label style="display:flex; gap:3px; align-items:center; font-size:0.8rem;" title="공부 안내 문자 받기"><input type="checkbox" class="smsOn" data-u="${esc(u)}" ${p.phone && p.on === false ? '' : 'checked'}> 받기</label>
-        <input type="tel" data-u="${esc(u)}" class="smsParent" value="${esc(pretty(p.parent))}" placeholder="학부모(선택)" title="학부모 번호(선택) — 아이가 공부하면 알림" style="width:122px; margin:0; padding:6px 8px;"></div>`;
+        <label style="display:flex; gap:3px; align-items:center; font-size:0.8rem;" title="공부 안내 문자 받기"><input type="checkbox" class="smsOn" data-u="${esc(u)}" ${p.on === false ? '' : 'checked'}> 받기</label>
+        <input type="tel" data-u="${esc(u)}" class="smsParent" value="${esc(pretty(p.parent))}" placeholder="학부모(선택)" title="학부모 번호(선택) — 아이가 공부하면 알림" style="width:122px; margin:0; padding:6px 8px;">
+        ${pushBadge(u)}</div>`;
     }).join('') || '<div class="empty">등록된 회원이 없어요.</div>';
   }
   function renderSettings() {
@@ -130,13 +157,13 @@
     $('smsLog').innerHTML = log.length ? `<table><thead><tr><th>보낸 때</th><th>종류</th><th>받는 사람</th><th>내용</th><th>결과</th></tr></thead><tbody>${log.slice(0, 40).map(x => `
       <tr><td style="white-space:nowrap;">${esc(new Date(x.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }))}</td>
       <td style="white-space:nowrap;">${esc(KIND[x.kind] || x.kind)}${x.stage ? ' ' + x.stage + '차' : ''}</td>
-      <td style="white-space:nowrap;">${esc(x.to ? label(x.to) : '')}<br><span style="color:var(--muted);">${esc(pretty(x.phone))}</span></td>
+      <td style="white-space:nowrap;">${x.who === 'admin' ? '👩‍🏫 원장님' : esc(x.to ? label(x.to) : '')}${x.who === 'p' ? ' <span style="color:#303F9F;">👪 학부모</span>' : ''}<br><span style="color:var(--muted);">${x.via === 'push' ? '🔔 휴대폰 알림' : esc(pretty(x.phone))}</span></td>
       <td style="min-width:240px;">${esc(x.text)}</td>
       <td style="white-space:nowrap;" title="${esc(x.error || '')}">${esc(STATE[x.state] || x.state || '')}${x.error ? '<br><span style="color:#C62828; font-size:0.75rem;">' + esc(String(x.error).replace(/^sendSMS: Sending SMS message: /, '').slice(0, 80)) + '</span>' : ''}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">아직 보낸 문자가 없어요.</div>';
   }
   async function load() {
     try {
-      data = await apiFetch(API);
+      [data] = await Promise.all([apiFetch(API), loadPush()]);
       renderState(); renderPhones(); renderSettings(); renderLog();
     } catch (e) { $('smsState').innerHTML = `<span style="color:#C62828;">⚠️ ${esc(e.message)}</span>`; }
   }
@@ -168,7 +195,8 @@
     card.querySelectorAll('.smsPhone').forEach(i => {
       const u = i.dataset.u, q = CSS.escape(u);
       const parent = card.querySelector(`.smsParent[data-u="${q}"]`).value.trim();
-      if (i.value.trim() || parent) phones[u] = { phone: i.value.trim(), parent, on: card.querySelector(`.smsOn[data-u="${q}"]`).checked };
+      const onChk = card.querySelector(`.smsOn[data-u="${q}"]`).checked;
+      if (i.value.trim() || parent || !onChk) phones[u] = { phone: i.value.trim(), parent, on: onChk };
     });
     try { const r = await apiFetch(API, { method: 'POST', body: JSON.stringify({ action: 'phones', phones }) }); data.phones = r.phones; renderPhones(); status(st, `✅ ${Object.keys(r.phones).length}명 저장했어요`, 'success'); }
     catch (e) { status(st, '⚠️ ' + e.message, 'error'); }
@@ -188,13 +216,13 @@
     lastStage = r.stage;
     const t = r.targets || [], go = t.filter(x => x.send);
     const label = u => { try { return memberLabel(u); } catch (e) { return u; } };
-    $('smsPreviewBox').innerHTML = !t.length ? '<div class="empty">번호를 넣고 「받기」를 켠 학생이 아직 없어요.</div>' : `
-      <div style="font-size:0.85rem; margin-bottom:4px;"><b>${r.stage}차 문자</b> · <b>${go.length}명</b>에게 보내요 (번호 넣은 학생 ${t.length}명 중)</div>
+    $('smsPreviewBox').innerHTML = !t.length ? '<div class="empty">번호를 넣었거나 알림을 켠 학생이 아직 없어요.</div>' : `
+      <div style="font-size:0.85rem; margin-bottom:4px;"><b>${r.stage}차 문자</b> · <b>${go.length}명</b>에게 보내요 (번호 넣었거나 알림 켠 학생 ${t.length}명 중)</div>
       <table><thead><tr><th>학생</th><th>💬 피드백 (필수)</th><th>🎬 영상 · 🎥 수업영상 (선택, 오늘)</th><th>문자</th></tr></thead><tbody>${t.map(x => `
         <tr><td style="white-space:nowrap;">${esc(label(x.username))}</td>
         <td style="white-space:nowrap;">${!x.lesson ? '— 최근 7일 수업 없음' : x.todo ? '❌ ' + esc(md(x.todo.date)) + ' 수업 복습 안 함' + (x.todoCount > 1 ? ` (${x.todoCount}회차)` : '') : '✅ ' + esc(md(x.lesson.date)) + ' 수업 복습함'}${x.already ? ` · 오늘 ${r.stage}차 이미 보냄` : ''}</td>
         <td style="white-space:nowrap;">${!x.lesson ? '' : vs(x.video.hasVideo, x.video.videoToday, '🎬') + ' ' + vs(x.video.hasLessonVideo, x.video.lessonVideoToday, '🎥')}</td>
-        <td>${x.send ? esc(x.text) : '<span style="color:var(--muted);">안 보내요</span>'}</td></tr>`).join('')}</tbody></table>`;
+        <td>${x.send ? (x.student ? `${x.pushS ? '<b style="color:#E65100;">🔔 알림</b> ' : ''}${esc(x.text)}` : '') + (x.parent && x.parentText ? `<div style="margin-top:4px;"><b style="color:#E65100;">🔔 알림</b> <span style="color:#303F9F;">👪</span> ${esc(x.parentText)}</div>` : '') : '<span style="color:var(--muted);">안 보내요</span>'}</td></tr>`).join('')}</tbody></table>`;
     return go.length;
   }
   $('smsPreview').onclick = async () => { const st = $('smsSettingsStatus'); status(st, '확인 중…'); try { await preview(); status(st, ''); } catch (e) { status(st, '⚠️ ' + e.message, 'error'); } };
@@ -218,6 +246,35 @@
       const r = await apiFetch(API, { method: 'POST', body: JSON.stringify({ action: 'settings', notify: { on: $('smsNotifyOn').checked, phone: $('smsNotifyPhone').value, parents: $('smsNotifyParents').checked } }) });
       data.settings = r.settings; renderSettings();
       status(st, r.settings.notify.on ? '✅ 저장했어요 — 학생이 공부하면 알려 드려요' : '✅ 저장했어요 (알림 꺼짐)', 'success');
+    } catch (e) { status(st, '⚠️ ' + e.message, 'error'); }
+  };
+  // 🔔 이 기기에서 원장님 알림 받기 (운영자 지시 2026-12-04)
+  const b64ToBytes = s => { const pad = '='.repeat((4 - (s.length % 4)) % 4); const raw = atob((s + pad).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(raw, c => c.charCodeAt(0)); };
+  async function swReg() { const r = await navigator.serviceWorker.register('/sw.js', { scope: '/' }); await navigator.serviceWorker.ready; return r; }
+  $('pushAdminOn').onclick = async () => {
+    const st = $('pushAdminStatus');
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) { status(st, '⚠️ 이 브라우저는 알림을 지원하지 않아요. (아이폰은 홈 화면에 추가한 뒤 그 아이콘으로 열어 주세요)', 'error'); return; }
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') { status(st, '⚠️ 알림을 「허용」해야 받을 수 있어요. 브라우저 설정 → 사이트 설정 → 알림에서 허용해 주세요.', 'error'); return; }
+      if (!push.publicKey) await loadPush();
+      const r = await swReg();
+      let sub = await r.pushManager.getSubscription();
+      if (!sub) sub = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(push.publicKey) });
+      await apiFetch('/api/admin-push', { method: 'POST', body: JSON.stringify({ action: 'subscribe', subscription: sub.toJSON() }) });
+      status(st, '✅ 이 기기에서 원장님 알림을 받아요', 'success'); loadPush();
+    } catch (e) { status(st, '⚠️ ' + e.message, 'error'); }
+  };
+  $('pushAdminTest').onclick = async () => {
+    const st = $('pushAdminStatus');
+    try { const r = await apiFetch('/api/admin-push', { method: 'POST', body: JSON.stringify({ action: 'test' }) }); status(st, r.ok ? `✅ ${r.sent}대에 보냈어요` : '⚠️ 알림을 켠 원장님 기기가 없어요', r.ok ? 'success' : 'error'); } catch (e) { status(st, '⚠️ ' + e.message, 'error'); }
+  };
+  $('pushAdminOff').onclick = async () => {
+    const st = $('pushAdminStatus');
+    try {
+      const r = await swReg(); const sub = await r.pushManager.getSubscription();
+      if (sub) { await apiFetch('/api/admin-push', { method: 'POST', body: JSON.stringify({ action: 'unsubscribe', endpoint: sub.endpoint }) }); await sub.unsubscribe(); }
+      status(st, '이 기기 알림을 껐어요', 'success'); loadPush();
     } catch (e) { status(st, '⚠️ ' + e.message, 'error'); }
   };
   $('smsTestBtn').onclick = async () => {

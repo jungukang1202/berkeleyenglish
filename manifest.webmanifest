@@ -1,0 +1,13 @@
+{
+  "name": "버클리원어민영어회화 쉐도잉",
+  "short_name": "버클리 쉐도잉",
+  "start_url": "/member",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FFFDF7",
+  "theme_color": "#003262",
+  "icons": [
+    { "src": "/images/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/images/icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

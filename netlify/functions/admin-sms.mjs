@@ -7,7 +7,7 @@
 // POST { action:'send-now' }                                      → { ok, fail, count } 최근 수업 복습 안 한 학생에게 지금 보내기
 // POST { action:'refresh' }                                       → { log }             보냄·받음 결과 새로 보기
 import { requireAuth, jsonResponse } from './_lib/auth.mjs';
-import { stageNow, deviceStatus, getPhones, savePhones, getSettings, saveSettings, getLog, dailyTargets, sendOne, sendMany, refreshLog, toE164, kstDate, DEFAULT_TEXT } from './_lib/sms.mjs';
+import { recipientsOf, stageNow, deviceStatus, getPhones, savePhones, getSettings, saveSettings, getLog, dailyTargets, sendOne, sendMany, refreshLog, toE164, kstDate, DEFAULT_TEXT } from './_lib/sms.mjs';
 
 export default async (req) => {
   if (!requireAuth(req, 'admin')) return jsonResponse({ error: 'unauthorized' }, 401);
@@ -33,7 +33,7 @@ export default async (req) => {
       const stage = b.stage === 1 || b.stage === 2 ? b.stage : stageNow(await getSettings());
       const list = (await dailyTargets(kstDate(), stage)).filter(x => x.send);
       if (!list.length) return jsonResponse({ ok: 0, fail: [], count: 0, stage });
-      const r = await sendMany(list, 'manual', stage);
+      const r = await sendMany(recipientsOf(list), 'manual', stage);
       return jsonResponse(Object.assign({ count: list.length, stage }, r));
     }
     return jsonResponse({ error: 'unknown_action' }, 400);

@@ -19,6 +19,7 @@ import { getSummary } from './practice.mjs';
 import { getAccess, canSeeVideoWith } from './access.mjs';
 import { listLessons } from './videos.mjs';
 import { getBook, parseUnitSetId } from './books.mjs';
+import { pushTo, pushCounts, getSubs, addInbox } from './push.mjs';
 import { recordingLessonIds } from './nvoim-video.mjs';
 
 const store = () => getStore({ name: 'sms', consistency: 'strong' });
@@ -61,7 +62,7 @@ export async function savePhones(map) {
   for (const [u, v] of Object.entries(map || {})) {
     const o = v && typeof v === 'object' ? v : { phone: v };
     const rawS = String(o.phone || '').trim(), rawP = String(o.parent || '').trim();
-    if (!rawS && !rawP) continue;
+    if (!rawS && !rawP && o.on !== false) continue; // 번호 없이 「받기」만 끈 학생도 기억해요(알림을 켠 학생 — 운영자 지시 2026-12-04)
     const e = rawS ? toE164(rawS) : '', pe = rawP ? toE164(rawP) : '';
     if ((rawS && !e) || (rawP && !pe)) { bad.push(u); continue; }
     const rec = { on: o.on !== false };
@@ -108,7 +109,8 @@ export async function saveSettings(b) {
     parents: n.parents === undefined ? cur.notify.parents !== false : !!n.parents,
   } };
   if (next.daily.second && next.daily.hour2 <= next.daily.hour) { const e = new Error('2차 문자는 1차보다 늦은 시각이어야 해요.'); e.status = 400; throw e; }
-  if (next.notify.on && !next.notify.phone) { const e = new Error('과제 완료 알림을 받을 원장님 휴대폰 번호를 넣어 주세요.'); e.status = 400; throw e; }
+  if (next.notify.on && !next.notify.phone && (await getSubs('admin')).length) { /* 원장님 기기 알림을 켰으면 번호 없이도 돼요 */ }
+  else if (next.notify.on && !next.notify.phone) { const e = new Error('과제 완료 알림을 받을 원장님 휴대폰 번호를 넣어 주세요.'); e.status = 400; throw e; }
   await store().setJSON('settings', next);
   return next;
 }
@@ -309,48 +311,91 @@ const sentKey = (u, stage) => (stage === 2 ? `${u}#2` : u);
 // 지금 시각에 맞는 차수: 2차 시각이 지났으면 2차, 아니면 1차
 export function stageNow(st, kst = kstNow()) { return st.daily.second && kst.getUTCHours() >= st.daily.hour2 ? 2 : 1; }
 export async function dailyTargets(date = kstDate(), stage = 1) {
-  const [phones, members, sent, st, lessons, recIds] = await Promise.all([getPhones(), listMembers(), sentToday(date), getSettings(), listLessons().catch(() => []), recordingLessonIds().catch(() => [])]);
+  const [phones, members, sent, st, lessons, recIds, pc] = await Promise.all([getPhones(), listMembers(), sentToday(date), getSettings(), listLessons().catch(() => []), recordingLessonIds().catch(() => []), pushCounts().catch(() => ({ students: {}, parents: {}, admin: 0 }))]);
   const ctx = { lessons, recIds: new Set(recIds) };
   const alive = new Set(members.map(m => norm(m.username)));
   const out = [];
-  for (const [u, p] of Object.entries(phones)) {
-    if (!p || !p.phone || !p.on || !alive.has(u)) continue;
+  // 🔔 번호가 없어도 알림을 켠 학생·학부모는 받아요 (운영자 지시 2026-12-04)
+  const cands = new Set([...Object.keys(phones), ...Object.keys(pc.students), ...Object.keys(pc.parents)]);
+  for (const u of cands) {
+    const p = phones[u] || {};
+    if (!alive.has(u)) continue;
+    const student = p.on !== false && !!(p.phone || pc.students[u]); // 관리자가 「받기」를 끄면 학생 알림도 안 가요
+    const parent = !!pc.parents[u];                                 // 학부모가 직접 알림을 켰으면 안내를 받아요
+    if (!student && !parent) continue;
     const r = await pendingLesson(u, date);
     const v = r.lesson ? await videoStatus(u, ctx, date) : { hasVideo: false, hasLessonVideo: false, videoToday: false, lessonVideoToday: false };
     const g = r.lesson ? buildGuide(r, v, st, `${u}/${date}`, stage) : { guide: '', rec: [] };
     const need = !!g.guide;
     const already = !!sent[sentKey(u, stage)];
+    let nm = ''; try { nm = await memberDisplayName(u); } catch (e) {}
     out.push({
-      username: u, phone: p.phone, stage, already, first: !!sent[u], send: need && !already,
+      username: u, phone: student ? (p.phone || '') : '', stage, already, first: !!sent[u], send: need && !already,
+      student, parent, pushS: student && !!pc.students[u], pushP: parent,
       lesson: r.lesson ? { date: r.lesson.lessonDate, title: r.lesson.title } : null,
       todo: r.todo ? { date: r.todo.lessonDate, title: r.todo.title } : null,
       todoCount: r.todoCount || 0,
       video: v, rec: g.rec,
       text: need ? await fillText(st.daily.text, u, r.todo ? r.todo.lessonDate : '', g.guide, g.greet) : '',
+      parentText: need && parent ? `👪 학부모님께 — ${nm && nm !== u ? `${nm}(${u})` : u} 학생의 공부 안내예요. ${g.guide}` : '',
     });
   }
   return out.sort((a, b) => (a.username < b.username ? -1 : 1));
 }
 
-// 여러 학생에게 보내기 (5명씩 나눠서). kind: daily · manual · test
+// 보낼 사람 목록 → 실제로 보낼 곳(학생 · 학부모)
+export function recipientsOf(targets) {
+  const out = [];
+  for (const t of targets) {
+    if (!t.send) continue;
+    if (t.student) out.push({ username: t.username, who: 's', phone: t.phone, text: t.text });
+    if (t.parent && t.parentText) out.push({ username: t.username, who: 'p', phone: '', text: t.parentText });
+  }
+  return out;
+}
+
+// 보내기 (5개씩 나눠서). kind: daily · manual · test · done
+// 🔔 문자를 보내기 직전에 먼저 그 사람이 켠 기기로 알림을 보내고, 한 기기라도 받으면 문자는 보내지 않아요(무료).
+//    알림이 안 가면(알림 꺼짐 · 기기 없어짐) 그때만 문자. 시험 문자는 늘 문자로. (운영자 지시 2026-12-04)
 export async function sendMany(list, kind, stage = 1) {
-  const date = kstDate(), logs = [], ok = [], fail = [];
+  const date = kstDate(), logs = [], okUsers = new Set(), fail = [];
+  let ok = 0, viaPush = 0, viaSms = 0;
   for (let i = 0; i < list.length; i += 5) {
     await Promise.all(list.slice(i, i + 5).map(async x => {
-      try {
-        const r = await sendOne(x.phone, x.text);
-        ok.push(x.username || x.phone);
-        logs.push({ at: new Date().toISOString(), kind, stage: kind === 'daily' || kind === 'manual' ? stage : undefined, to: x.username || '', phone: x.phone, text: x.text, id: r.id, state: r.state });
-      } catch (e) {
-        fail.push({ to: x.username || x.phone, error: e.message });
-        logs.push({ at: new Date().toISOString(), kind, to: x.username || '', phone: x.phone, text: x.text, id: '', state: 'Failed', error: e.message });
-        if (e.status === 400) throw e; // 열쇠가 없거나 틀림 — 더 보내 봐야 소용없어요
+      const base = { at: new Date().toISOString(), kind, stage: kind === 'daily' || kind === 'manual' ? stage : undefined, to: x.username || '', who: x.who || '', phone: x.phone || '', text: x.text };
+      let done = false;
+      if (kind !== 'test' && x.who) {
+        try {
+          const r = await pushTo(x.who, x.username, x.text, kind);
+          if (r.ok) { done = true; viaPush++; logs.push(Object.assign(base, { via: 'push', id: '', state: 'Push', devices: r.ok })); }
+        } catch (e) {}
       }
+      if (!done && x.phone && (configured() || kind === 'test')) {
+        try {
+          const r = await sendOne(x.phone, x.text);
+          done = true; viaSms++;
+          logs.push(Object.assign(base, { via: 'sms', id: r.id, state: r.state }));
+        } catch (e) {
+          fail.push({ to: x.username || x.phone, error: e.message });
+          logs.push(Object.assign(base, { via: 'sms', id: '', state: 'Failed', error: e.message }));
+          if (e.status === 400 && kind === 'test') throw e; // 시험 문자: 열쇠가 없거나 틀림
+          return;
+        }
+      }
+      if (!done) {
+        const error = x.phone ? '알림이 안 가서 문자를 보내려 했지만, 문자 열쇠가 없어요' : '알림도 문자도 못 보냈어요';
+        fail.push({ to: x.username || x.phone, error });
+        logs.push(Object.assign(base, { via: '', id: '', state: 'Failed', error }));
+        return;
+      }
+      ok++;
+      if (x.username) okUsers.add(x.username);
+      if (kind !== 'test' && (x.who === 's' || x.who === 'p') && x.username) { try { await addInbox(x.who, x.username, x.text, kind); } catch (e) {} } // 📬 받은 알림
     }));
   }
   await addLog(logs);
-  if (kind === 'daily' || kind === 'manual') await markSent(date, ok.filter(u => !u.startsWith('+')).map(u => sentKey(u, stage)));
-  return { ok: ok.length, fail };
+  if (kind === 'daily' || kind === 'manual') await markSent(date, [...okUsers].map(u => sentKey(u, stage)));
+  return { ok, fail, push: viaPush, sms: viaSms };
 }
 
 // 기록에 있는 문자들의 결과(보냄 · 받음 · 실패)를 앱에 물어서 고쳐 둬요
@@ -446,9 +491,12 @@ export async function notifyDone() {
   const st = await getSettings();
   const found = await findNewActivity(); // 알림을 꺼 둬도 기준은 계속 따라가요(켤 때 예전 것이 한꺼번에 오지 않게)
   const phones = await getPhones();
-  const ownerOn = !!(st.notify.on && st.notify.phone);
-  const parentsOn = st.notify.parents !== false && Object.values(phones).some(p => p && p.parent);
-  if ((!ownerOn && !parentsOn) || !configured()) return { sent: 0, found: found.length };
+  const pc = await pushCounts().catch(() => ({ students: {}, parents: {}, admin: 0 }));
+  // 원장님: 번호가 있거나, 관리자 화면에서 원장님 기기 알림을 켰으면 · 학부모: 번호(+관리자 설정)가 있거나 학부모가 직접 알림을 켰으면
+  const ownerOn = !!(st.notify.on && (st.notify.phone || pc.admin));
+  const parentWay = u => { const p = phones[u] || {}; const ph = st.notify.parents !== false && p.parent && p.parent !== st.notify.phone ? p.parent : ''; return (ph || pc.parents[u]) ? { phone: ph } : null; };
+  const parentsOn = Object.keys(pc.parents).length > 0 || (st.notify.parents !== false && Object.values(phones).some(p => p && p.parent));
+  if (!ownerOn && !parentsOn) return { sent: 0, found: found.length };
   const s = store();
   const queue = ((await s.get('done-queue', { type: 'json' })) || []).concat(found).slice(-80);
   const hour = kstNow().getUTCHours();
@@ -474,17 +522,17 @@ export async function notifyDone() {
   const seed = Date.now();
   const out = [];
   // 👩‍🏫 원장님: 모든 학생을 한 통으로
-  if (ownerOn) out.push({ phone: st.notify.phone, text: (lines.length === 1
+  if (ownerOn) out.push({ who: 'admin', username: '', phone: st.notify.phone || '', text: (lines.length === 1
     ? `[버클리] ${pick(PHRASES.actOne, seed)(lines[0].name)} ${lines[0].what}`
     : `[버클리] ${pick(PHRASES.actMany, seed)} ${lines.map(x => `${x.name}: ${x.what}`).join(' / ')}`).slice(0, 900) });
   // 👪 학부모(선택): 자기 아이 것만 (운영자 지시 2026-11-28)
   if (parentsOn) for (const x of lines) {
-    const p = phones[x.username];
-    if (p && p.parent && p.parent !== st.notify.phone) out.push({ username: x.username, phone: p.parent, text: `[버클리] ${pick(PHRASES.parentOne, seed + x.username)(x.name)} ${x.what}`.slice(0, 900) });
+    const w = parentWay(x.username);
+    if (w) out.push({ who: 'p', username: x.username, phone: w.phone, text: `[버클리] ${pick(PHRASES.parentOne, seed + x.username)(x.name)} ${x.what}`.slice(0, 900) });
   }
   if (!out.length) { await s.setJSON('done-queue', []); return { sent: 0 }; }
   try {
-    const r = await sendMany(out.map(o => ({ phone: o.phone, text: o.text })), 'done');
+    const r = await sendMany(out, 'done');
     await s.setJSON('done-queue', []);
     return { sent: queue.length, messages: r.ok };
   } catch (e) { await s.setJSON('done-queue', queue); throw e; }

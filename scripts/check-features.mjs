@@ -228,6 +228,15 @@ has('netlify/functions/pron.mjs', "requireAuth(req, 'member') || requireAuth(req
 has('js/shadowing-engine.js', '<details class="explain-block explain-fold"><summary>🔎 <b>왜 틀렸을까요?</b>', '「🔎 왜 틀렸을까요?」는 접어서 보여주기');
 has('js/shadowing-engine.js', "kr.innerHTML = '🇰🇷 뜻: <span class=\"kr-text\">번역 중...</span>';", '비슷한 표현 4개에도 한글 뜻(펼치면 번역)');
 
+console.log('— 🔔 휴대폰 웹 알림 (운영자 지시 2026-12-04) —');
+has('netlify/functions/_lib/push.mjs', "Buffer.from('Content-Encoding: aes128gcm\\0')", '웹 푸시: aes128gcm 내용 암호화(외부 패키지 없이)');
+has('netlify/functions/_lib/push.mjs', "dsaEncoding: 'ieee-p1363'", '웹 푸시: VAPID ES256 서명');
+has('netlify/functions/_lib/sms.mjs', "const r = await pushTo(x.who, x.username, x.text, kind);", '문자 보내기 전에 알림 먼저(받으면 문자 안 보냄)');
+has('member.html', '<script src="js/push.js?v=', '학생 화면: 🔔 공부 알림 받기 칸');
+has('member.html', '<link rel="manifest" href="/manifest.webmanifest">', '학생 화면: 홈 화면 앱(manifest)');
+for (const f of ['sw.js', 'inbox.html', 'manifest.webmanifest', 'manifest-admin.webmanifest', 'netlify/functions/member-push.mjs', 'netlify/functions/admin-push.mjs'])
+  ok(fs.existsSync(path.join(ROOT, f)), `웹 알림 파일 있음: ${f}`);
+
 console.log('— 버전 —');
 const ver = JSON.parse(read('version.json')).version;
 ok((engine.match(/const ENGINE_VERSION = '([^']+)'/) || [])[1] === ver, `ENGINE_VERSION = version.json (${ver})`);
