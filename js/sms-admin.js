@@ -34,6 +34,7 @@
         <button class="btn-ghost btn-small" id="pushAdminOff">이 기기 알림 끄기</button>
         <span class="status" id="pushAdminStatus" style="margin:0;"></span>
       </div>
+      <label style="display:block; margin-top:8px; font-weight:700;"><input type="checkbox" id="pushVisit"> 👋 학생이 그날 처음 들어오면 원장님께 알림 <span style="font-weight:400; color:var(--muted); font-size:0.8rem;">(학생마다 하루 한 번 · 휴대폰 알림으로만, 문자는 안 가요)</span></label>
       <details id="pushInboxBox" style="margin-top:8px;"><summary style="cursor:pointer; font-weight:700;">📬 원장님이 받은 알림 기록 <span id="pushInboxNew" style="color:#E65100;"></span></summary>
         <div style="font-size:0.8rem; color:var(--muted); margin:4px 0;">휴대폰 알림을 한 번 보고 지워도 여기와 <a href="/inbox.html?a=1" target="_blank">📬 알림 기록 화면</a>에 남아요(최근 500개).</div>
         <div id="pushInbox" style="max-height:360px; overflow:auto;"></div>
@@ -139,6 +140,7 @@
   async function loadPush() {
     try { push = await apiFetch('/api/admin-push'); } catch (e) {}
     renderPush(); renderInbox();
+    $('pushVisit').checked = !push.settings || push.settings.visit !== false;
   }
   function renderPhones() {
     const phones = data.phones || {};
@@ -266,6 +268,11 @@
   // 🔔 이 기기에서 원장님 알림 받기 (운영자 지시 2026-12-04)
   const b64ToBytes = s => { const pad = '='.repeat((4 - (s.length % 4)) % 4); const raw = atob((s + pad).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(raw, c => c.charCodeAt(0)); };
   async function swReg() { const r = await navigator.serviceWorker.register('/sw.js', { scope: '/' }); await navigator.serviceWorker.ready; return r; }
+  $('pushVisit').onchange = async () => {
+    const st = $('pushAdminStatus'), on = $('pushVisit').checked;
+    try { await apiFetch('/api/admin-push', { method: 'POST', body: JSON.stringify({ action: 'settings', visit: on }) }); status(st, on ? '✅ 학생 접속 알림을 켰어요' : '학생 접속 알림을 껐어요', 'success'); }
+    catch (e) { $('pushVisit').checked = !on; status(st, '⚠️ ' + e.message, 'error'); }
+  };
   $('pushInboxBox').addEventListener('toggle', () => {
     if (!$('pushInboxBox').open) return;
     const top = (push.inbox || [])[0];

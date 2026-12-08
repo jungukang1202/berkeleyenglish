@@ -238,6 +238,9 @@ has('netlify/functions/_lib/sms.mjs', "x.who === 'admin' || ((x.who === 's' || x
 has('sw.js', 'requireInteraction: true', '휴대폰 알림은 누르거나 지울 때까지 남아 있기');
 has('js/sms-admin.js', '📬 원장님이 받은 알림 기록', '관리자: 원장님이 받은 알림 기록');
 has('inbox.html', "const ADMIN = new URLSearchParams(location.search).get('a') === '1';", '알림 기록 화면: 원장님 기록(?a=1)');
+has('netlify/functions/_lib/visit.mjs', "const key = `visit/${date}/${u}`;", '👋 학생 접속 알림: 학생마다 하루 한 번(운영자 지시 2026-12-08)');
+has('js/push.js', "body: JSON.stringify({ action: 'hello' })", '👋 학생 화면에서 접속 알리기');
+has('js/sms-admin.js', '👋 학생이 그날 처음 들어오면 원장님께 알림', '관리자: 학생 접속 알림 켜고 끄기');
 for (const f of ['sw.js', 'inbox.html', 'manifest.webmanifest', 'manifest-admin.webmanifest', 'netlify/functions/member-push.mjs', 'netlify/functions/admin-push.mjs'])
   ok(fs.existsSync(path.join(ROOT, f)), `웹 알림 파일 있음: ${f}`);
 

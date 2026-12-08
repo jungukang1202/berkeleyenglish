@@ -55,7 +55,7 @@
   const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
   const when = iso => { const d = new Date(iso); if (isNaN(d)) return ''; return `${d.getMonth() + 1}월 ${d.getDate()}일 (${DAYS[d.getDay()]}) ${d.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}`; };
   const ls = { get(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
-  const KIND = { daily: '공부 안내', manual: '공부 안내', done: '공부 다 함' };
+  const KIND = { daily: '공부 안내', manual: '공부 안내', done: '공부 다 함', visit: '👋 접속' };
   if (ADMIN) {
     document.title = '📬 원장님 알림 기록 | 버클리원어민영어회화';
     $('back').href = '/admin'; $('back').textContent = '← 👩‍🏫 관리자 화면으로';

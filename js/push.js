@@ -3,6 +3,7 @@
  *  - 「🧑‍🎓 학생이 받기」 · 「👪 학부모님이 받기」 → 알림 허용 → 이 기기를 /api/member-push에 저장.
  *  - 아이폰·아이패드는 Safari → 공유(□↑) → 홈 화면에 추가 → 홈 화면 아이콘으로 열어야 켤 수 있어요(iOS 16.4 이상).
  *  - 학생 홈(글상자 아래)에만 보여요. 공부 화면(?view=…)에서는 숨겨요.
+ *  - 👋 그날 처음 들어오면 원장님께 알림(서버가 학생마다 하루 한 번만 보내요, 운영자 지시 2026-12-08).
  *  - 「📬 받은 알림」: 알림을 누르면 내용이 사라지니까 여기서 다시 봐요(안 본 알림은 🆕, 본 때는 이 기기에 기억).
  */
 (function () {
@@ -123,9 +124,18 @@
   let last = null, lastSearch = location.search;
   function tick() {
     const t = token();
-    if (t !== last) { last = t; msg = ''; lastSearch = location.search; return load(); }
+    if (t !== last) { last = t; msg = ''; lastSearch = location.search; hello(t); return load(); }
     if (location.search !== lastSearch) { lastSearch = location.search; render(); }
   }
+  // 👋 학생 접속 알림: 이 기기에서 오늘 이미 알렸으면 다시 묻지 않아요(서버도 하루 한 번만)
+  function hello(t) {
+    if (!t) return;
+    const k = new Date().toDateString() + '|' + t.slice(-12);
+    if (ls.get('visit_hello') === k) return;
+    fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t }, body: JSON.stringify({ action: 'hello' }) })
+      .then(r => { if (r.ok) ls.set('visit_hello', k); }).catch(() => {});
+  }
+  window.addEventListener('pageshow', () => { const t = token(); if (t) hello(t); });
   window.addEventListener('popstate', () => setTimeout(tick, 50));
   function start() {
     if (supported && !inApp) getReg().catch(() => {});
