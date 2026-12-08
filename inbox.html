@@ -33,25 +33,35 @@
 </style>
 </head>
 <body>
-<header><a href="/member">← 🗣️ 내 쉐도잉 연습으로</a></header>
+<header><a href="/member" id="back">← 🗣️ 내 쉐도잉 연습으로</a></header>
 <div class="wrap">
   <div class="now hidden" id="now">
     <h2>🔔 방금 받은 알림</h2>
     <div class="msg" id="nowMsg"></div>
     <div class="when" id="nowWhen"></div>
-    <a class="go" href="/member">📚 지금 공부하러 가기 ▶</a>
+    <a class="go" id="go" href="/member">📚 지금 공부하러 가기 ▶</a>
   </div>
-  <h3>📬 지금까지 받은 알림</h3>
+  <h3 id="listH">📬 지금까지 받은 알림</h3>
   <div id="list"><div class="empty">불러오는 중…</div></div>
 </div>
 <script>
 (function () {
-  const TOKEN_KEY = 'shadowing_member_token', SEEN_KEY = 'push_inbox_seen';
+  // ?a=1 → 👩‍🏫 원장님 알림 기록 (운영자 지시 2026-12-08: 한 번 보고 사라지지 않게 모두 기록)
+  const ADMIN = new URLSearchParams(location.search).get('a') === '1';
+  const TOKEN_KEY = ADMIN ? 'shadowing_admin_token' : 'shadowing_member_token', SEEN_KEY = ADMIN ? 'push_inbox_seen_admin' : 'push_inbox_seen';
+  const API = ADMIN ? '/api/admin-push' : '/api/member-push', HOME = ADMIN ? '/admin' : '/member';
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
   const when = iso => { const d = new Date(iso); if (isNaN(d)) return ''; return `${d.getMonth() + 1}월 ${d.getDate()}일 (${DAYS[d.getDay()]}) ${d.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}`; };
   const ls = { get(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+  const KIND = { daily: '공부 안내', manual: '공부 안내', done: '공부 다 함' };
+  if (ADMIN) {
+    document.title = '📬 원장님 알림 기록 | 버클리원어민영어회화';
+    $('back').href = '/admin'; $('back').textContent = '← 👩‍🏫 관리자 화면으로';
+    $('go').href = '/admin'; $('go').textContent = '👩‍🏫 관리자 화면 열기 ▶';
+    $('listH').textContent = '📬 지금까지 받은 알림 (기록)';
+  }
 
   function showNow() {
     const h = new URLSearchParams((location.hash || '').replace(/^#/, ''));
@@ -63,14 +73,15 @@
   }
   async function loadList() {
     const tok = ls.get(TOKEN_KEY);
-    if (!tok) { $('list').innerHTML = '<div class="empty">로그인하면 지금까지 받은 알림을 볼 수 있어요. <a href="/member">로그인하러 가기</a></div>'; return; }
+    if (!tok) { $('list').innerHTML = `<div class="empty">로그인하면 지금까지 받은 알림을 볼 수 있어요. <a href="${HOME}">로그인하러 가기</a></div>`; return; }
     try {
-      const r = await fetch('/api/member-push', { headers: { Authorization: 'Bearer ' + tok } });
+      const r = await fetch(API, { headers: { Authorization: 'Bearer ' + tok } });
       if (!r.ok) throw new Error(r.status);
       const d = await r.json();
-      const all = [].concat((d.inbox.s || []).map(x => Object.assign({ w: 's' }, x)), (d.inbox.p || []).map(x => Object.assign({ w: 'p' }, x))).sort((a, b) => (a.at < b.at ? 1 : -1));
+      const all = ADMIN ? (d.inbox || []).map(x => Object.assign({ w: 'a' }, x))
+        : [].concat((d.inbox.s || []).map(x => Object.assign({ w: 's' }, x)), (d.inbox.p || []).map(x => Object.assign({ w: 'p' }, x))).sort((a, b) => (a.at < b.at ? 1 : -1));
       const seen = ls.get(SEEN_KEY);
-      $('list').innerHTML = all.length ? all.map(x => `<div class="item"><div class="meta">${x.at > seen ? '<span class="new">🆕</span>' : ''}<span>${esc(when(x.at))}</span>${x.w === 'p' ? '<span class="tag">👪 학부모님께</span>' : ''}</div><div class="t">${esc(x.text)}</div></div>`).join('') : '<div class="empty">아직 받은 알림이 없어요.</div>';
+      $('list').innerHTML = all.length ? all.map(x => `<div class="item"><div class="meta">${x.at > seen ? '<span class="new">🆕</span>' : ''}<span>${esc(when(x.at))}</span>${x.w === 'p' ? '<span class="tag">👪 학부모님께</span>' : ''}${KIND[x.kind] ? `<span class="tag">${KIND[x.kind]}</span>` : ''}${x.via === 'sms' ? '<span class="tag">📱 문자로</span>' : ''}</div><div class="t">${esc(x.text)}</div></div>`).join('') : '<div class="empty">아직 받은 알림이 없어요.</div>';
       if (all.length) ls.set(SEEN_KEY, all[0].at);
     } catch (e) { $('list').innerHTML = '<div class="empty">알림을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.</div>'; }
   }

@@ -363,17 +363,17 @@ export async function sendMany(list, kind, stage = 1) {
   for (let i = 0; i < list.length; i += 5) {
     await Promise.all(list.slice(i, i + 5).map(async x => {
       const base = { at: new Date().toISOString(), kind, stage: kind === 'daily' || kind === 'manual' ? stage : undefined, to: x.username || '', who: x.who || '', phone: x.phone || '', text: x.text };
-      let done = false;
+      let done = false, viaOf = '';
       if (kind !== 'test' && x.who) {
         try {
           const r = await pushTo(x.who, x.username, x.text, kind);
-          if (r.ok) { done = true; viaPush++; logs.push(Object.assign(base, { via: 'push', id: '', state: 'Push', devices: r.ok })); }
+          if (r.ok) { done = true; viaOf = 'push'; viaPush++; logs.push(Object.assign(base, { via: 'push', id: '', state: 'Push', devices: r.ok })); }
         } catch (e) {}
       }
       if (!done && x.phone && (configured() || kind === 'test')) {
         try {
           const r = await sendOne(x.phone, x.text);
-          done = true; viaSms++;
+          done = true; viaOf = 'sms'; viaSms++;
           logs.push(Object.assign(base, { via: 'sms', id: r.id, state: r.state }));
         } catch (e) {
           fail.push({ to: x.username || x.phone, error: e.message });
@@ -390,7 +390,8 @@ export async function sendMany(list, kind, stage = 1) {
       }
       ok++;
       if (x.username) okUsers.add(x.username);
-      if (kind !== 'test' && (x.who === 's' || x.who === 'p') && x.username) { try { await addInbox(x.who, x.username, x.text, kind); } catch (e) {} } // 📬 받은 알림
+      // 📬 받은 알림 기록 — 학생·학부모·원장님 모두, 알림으로 갔든 문자로 갔든 (운영자 지시 2026-12-08)
+      if (kind !== 'test' && (x.who === 'admin' || ((x.who === 's' || x.who === 'p') && x.username))) { try { await addInbox(x.who, x.username, x.text, kind, viaOf); } catch (e) {} }
     }));
   }
   await addLog(logs);

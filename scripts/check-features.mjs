@@ -234,6 +234,10 @@ has('netlify/functions/_lib/push.mjs', "dsaEncoding: 'ieee-p1363'", '웹 푸시:
 has('netlify/functions/_lib/sms.mjs', "const r = await pushTo(x.who, x.username, x.text, kind);", '문자 보내기 전에 알림 먼저(받으면 문자 안 보냄)');
 has('member.html', '<script src="js/push.js?v=', '학생 화면: 🔔 공부 알림 받기 칸');
 has('member.html', '<link rel="manifest" href="/manifest.webmanifest">', '학생 화면: 홈 화면 앱(manifest)');
+has('netlify/functions/_lib/sms.mjs', "x.who === 'admin' || ((x.who === 's' || x.who === 'p') && x.username))) { try { await addInbox(", '📬 받은 알림 기록: 학생·학부모·원장님 모두(운영자 지시 2026-12-08)');
+has('sw.js', 'requireInteraction: true', '휴대폰 알림은 누르거나 지울 때까지 남아 있기');
+has('js/sms-admin.js', '📬 원장님이 받은 알림 기록', '관리자: 원장님이 받은 알림 기록');
+has('inbox.html', "const ADMIN = new URLSearchParams(location.search).get('a') === '1';", '알림 기록 화면: 원장님 기록(?a=1)');
 for (const f of ['sw.js', 'inbox.html', 'manifest.webmanifest', 'manifest-admin.webmanifest', 'netlify/functions/member-push.mjs', 'netlify/functions/admin-push.mjs'])
   ok(fs.existsSync(path.join(ROOT, f)), `웹 알림 파일 있음: ${f}`);
 

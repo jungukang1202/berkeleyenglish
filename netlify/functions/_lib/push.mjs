@@ -7,7 +7,8 @@
 //   'subs/s/아이디'   → 학생 기기 [{ endpoint, keys:{p256dh,auth}, ua, at }] (최근 5대)
 //   'subs/p/아이디'   → 학부모 기기
 //   'subs/admin'     → 원장님 기기
-//   'inbox/s/아이디' · 'inbox/p/아이디' → 받은 알림 최근 40개 [{ at, kind, text }]
+//   'inbox/s/아이디' · 'inbox/p/아이디' → 받은 알림 최근 200개 [{ at, kind, text, via }]
+//   'inbox/admin'    → 원장님이 받은 알림 최근 500개 (운영자 지시 2026-12-08: 한 번 보고 사라지지 않게 기록)
 //   ⚠️ 저장소 열쇠에 #을 쓰면 안 돼요(주소의 # 뒤가 잘려 저장이 깨져요).
 import { getStore } from '@netlify/blobs';
 import crypto from 'node:crypto';
@@ -19,7 +20,7 @@ const unb64u = s => Buffer.from(String(s || '').replace(/-/g, '+').replace(/_/g,
 
 export const SITE = 'https://berkeleyenglish.co.kr';
 export const TITLE = '🔔 버클리원어민영어회화';
-const MAX_DEVICES = 5, INBOX_MAX = 40, TTL = 3 * 3600;
+const MAX_DEVICES = 5, INBOX_MAX = 200, INBOX_MAX_ADMIN = 500, TTL = 3 * 3600;
 
 /* ---------- VAPID ---------- */
 let vapidCache = null;
@@ -136,7 +137,7 @@ export async function pushTo(who, u, text, kind = '') {
   if (!list.length) return { ok: 0, gone: 0, tried: 0 };
   const v = await getVapid();
   const at = new Date().toISOString();
-  const payload = { title: TITLE, body: pushBody(text), url: who === 'admin' ? '/admin' : '/inbox.html', at, who, kind, tag: `${kind || 'bk'}-${at}` };
+  const payload = { title: TITLE, body: pushBody(text), url: who === 'admin' ? '/inbox.html?a=1' : '/inbox.html', at, who, kind, tag: `${kind || 'bk'}-${at}` };
   let ok = 0; const keep = [];
   await Promise.all(list.map(async s => {
     const st = await sendToSub(s, payload, v);
@@ -150,11 +151,11 @@ export async function pushTo(who, u, text, kind = '') {
 }
 
 /* ---------- 📬 받은 알림 ---------- */
-const inboxKey = (who, u) => `inbox/${who === 'p' ? 'p' : 's'}/${norm(u)}`;
-export async function addInbox(who, u, text, kind = '') {
-  if (who !== 's' && who !== 'p') return;
+const inboxKey = (who, u) => (who === 'admin' ? 'inbox/admin' : `inbox/${who === 'p' ? 'p' : 's'}/${norm(u)}`);
+export async function addInbox(who, u, text, kind = '', via = '') {
+  if (who !== 's' && who !== 'p' && who !== 'admin') return;
   const list = (await store().get(inboxKey(who, u), { type: 'json' })) || [];
-  list.unshift({ at: new Date().toISOString(), kind, text: pushBody(text) });
-  await store().setJSON(inboxKey(who, u), list.slice(0, INBOX_MAX));
+  list.unshift({ at: new Date().toISOString(), kind, via, text: pushBody(text) });
+  await store().setJSON(inboxKey(who, u), list.slice(0, who === 'admin' ? INBOX_MAX_ADMIN : INBOX_MAX));
 }
 export async function getInbox(who, u) { return (await store().get(inboxKey(who, u), { type: 'json' })) || []; }
