@@ -250,6 +250,10 @@ has('netlify/functions/_lib/books.mjs', "visibility: 'assigned'", '기본 교재
 has('netlify/functions/_lib/books.mjs', '.flatMap(x => splitEntry(x)', '교재 문장은 언제나 한 문장씩 (. ! ? 뒤 문장은 다음 문장으로)');
 has('netlify/functions/textbook-cover.mjs', 'preferStatic: true', '기본 교재 표지 그림은 사이트 파일 그대로');
 has('member.html', '(b.cover ? { img: b.cover } : {})', '직접 만든 교재는 올린 표지 그림');
+// 학생은 브라우저를 닫으면 자동 로그아웃, 관리자는 그대로 유지 (운영자 지시 2026-12-10)
+has('js/session-guard.js', "var C = 'bk_student_alive'", '학생 로그인: 브라우저가 켜져 있는 동안만 있는 쿠키로 확인');
+has('js/session-guard.js', "['shadowing_member_token', 'shadowing_member_username', 'shadowing_member_name']", '브라우저를 닫았다 열면 학생 로그인만 지우기 (관리자 로그인은 그대로)');
+for (const f of ['member.html', 'video.html', 'inbox.html']) has(f, '<script src="js/session-guard.js', `${f}: 맨 위에서 학생 자동 로그아웃 확인`);
 const covers = member.slice(member.indexOf('const BOOK_COVERS = {'), member.indexOf('};', member.indexOf('const BOOK_COVERS = {')));
 const ids = new Set();
 for (const b of BUILTIN) {
