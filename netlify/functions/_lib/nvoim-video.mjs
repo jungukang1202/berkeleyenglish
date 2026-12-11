@@ -8,6 +8,7 @@
 //    → 영상 쉐도잉 레슨(video-lessons)이 되어 video.html의 재생·채점·기록을 그대로 써요.
 // 엔보임 로그인 쿠키는 15분 동안 암호화해서 보관해요(조각마다 다시 로그인하지 않게).
 import { getStore } from '@netlify/blobs';
+import { safeFetch } from './tls-fetch.mjs'; // 엔보임 인증서 중간 고리가 빠져도 접속(2026-12-11)
 import crypto from 'node:crypto';
 import { NvoimSession, loginWithAccount, getAccounts, getMemberMap, encryptText, decryptText } from './nvoim.mjs';
 import { listMembers } from './store.mjs';
@@ -64,7 +65,7 @@ const looksLoggedOut = (r, text) => (r.status >= 300 && r.status < 400 && /Login
 async function getPage(s, url) {
   const headers = { 'User-Agent': UA, 'Accept-Language': 'ko-KR,ko;q=0.9', Referer: NVOIM_BASE + '/Lecture/OneStop.asp' };
   const c = cookieHeader(s, url); if (c) headers.Cookie = c;
-  const r = await fetch(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(9000) });
+  const r = await safeFetch(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(9000) });
   s._storeCookies(r);
   const text = await r.text();
   if (isNvoimHost(url) && looksLoggedOut(r, text)) throw new LoginLost();
@@ -176,7 +177,7 @@ async function bodaRecords(s, conf) {
     'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json, text/javascript, */*',
   };
   const c = cookieHeader(s, url); if (c) headers.Cookie = c;
-  const r = await fetch(url, { method: 'POST', headers, body: new URLSearchParams({ Process: 'BodaRecordGetAPI', ConfCode: BODA_ROOM + conf }).toString(), redirect: 'manual', signal: AbortSignal.timeout(8000) });
+  const r = await safeFetch(url, { method: 'POST', headers, body: new URLSearchParams({ Process: 'BodaRecordGetAPI', ConfCode: BODA_ROOM + conf }).toString(), redirect: 'manual', signal: AbortSignal.timeout(8000) });
   s._storeCookies(r);
   const text = await r.text();
   if (looksLoggedOut(r, text)) throw new LoginLost();
@@ -269,7 +270,7 @@ function mimeFor(url, type) {
 async function rangeFetch(s, url, from, to, referer) {
   const headers = { 'User-Agent': UA, Range: `bytes=${from}-${to}`, Referer: referer || NVOIM_BASE + '/' };
   const c = cookieHeader(s, url); if (c) headers.Cookie = c;
-  const r = await fetch(url, { headers, redirect: 'follow', signal: AbortSignal.timeout(8500) });
+  const r = await safeFetch(url, { headers, redirect: 'follow', signal: AbortSignal.timeout(8500) });
   if (isNvoimHost(r.url || url) && /text\/html/i.test(r.headers.get('content-type') || '')) {
     const text = await r.text();
     if (looksLoggedOut(r, text)) throw new LoginLost();
@@ -351,7 +352,7 @@ export async function streamTransfer(id) {
     await withSession(job.accountId, async s => {
       const headers = { 'User-Agent': UA, Referer: job.referer || NVOIM_BASE + '/' };
       const c = cookieHeader(s, job.url); if (c) headers.Cookie = c;
-      const r = await fetch(job.url, { headers, redirect: 'follow', signal: AbortSignal.timeout(14 * 60 * 1000) });
+      const r = await safeFetch(job.url, { headers, redirect: 'follow', signal: AbortSignal.timeout(14 * 60 * 1000) });
       if (!r.ok || !r.body) throw new Error(`녹화 파일을 받지 못했어요 (HTTP ${r.status}).`);
       const reader = r.body.getReader();
       let buf = new Uint8Array(CHUNK), fill = 0, n = 0, total = 0;

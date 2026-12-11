@@ -22,6 +22,7 @@
 - 공부 시간 저장 형식: `study-time` : `${username}/${YYYY-MM}` (월별). 영클 연세점과 형식이 달라요.
 - AI 호출(`_lib/groq.mjs` `groqChat`): 한도에 걸리면 다음 모델로, 글 길이에 맞춰 토큰을 잡아요.
 - 엔보임 접속: 주소를 잠깐 못 찾는 오류(DNS)는 최대 5번 다시 시도.
+- 엔보임 인증서(2026-12-11): 엔보임 서버가 중간 인증서를 안 보내면(`UNABLE_TO_VERIFY_LEAF_SIGNATURE`) `_lib/tls-fetch.mjs` `safeFetch`가 인증서의 발급자 주소(AIA)에서 중간 인증서를 받아, 믿을 수 있는 루트까지 서명이 이어지는지 직접 확인한 뒤에만 더해서 다시 접속해요(인증서 검사는 끄지 않아요). `nvoim.mjs`·`nvoim-video.mjs`의 엔보임 접속은 모두 `safeFetch`.
 
 ## 영클 연세점에서 옮겨 온 것 (2026-11-13)
 

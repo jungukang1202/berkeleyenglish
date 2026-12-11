@@ -7,6 +7,7 @@
 import { getStore } from '@netlify/blobs';
 import crypto from 'node:crypto';
 import { listMembers, listSets, getSet, createSet, updateSet } from './store.mjs';
+import { safeFetch } from './tls-fetch.mjs'; // 엔보임 인증서 중간 고리가 빠져도 접속(2026-12-11)
 
 const NVOIM_BASE = process.env.NVOIM_BASE_URL || 'https://www.nvoimp.com';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36';
@@ -181,7 +182,7 @@ export class NvoimSession {
       headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8';
       headers['X-Requested-With'] = 'XMLHttpRequest';
     }
-    const res = await fetch(NVOIM_BASE + path, { method, headers, body, redirect: 'manual', signal: AbortSignal.timeout(12000) });
+    const res = await safeFetch(NVOIM_BASE + path, { method, headers, body, redirect: 'manual', signal: AbortSignal.timeout(12000) });
     this._storeCookies(res);
     const text = await res.text();
     return { status: res.status, location: res.headers.get('location') || '', text };

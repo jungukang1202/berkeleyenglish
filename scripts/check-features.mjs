@@ -237,6 +237,8 @@ has('member.html', '<link rel="manifest" href="/manifest.webmanifest">', '학생
 for (const f of ['sw.js', 'inbox.html', 'manifest.webmanifest', 'manifest-admin.webmanifest', 'netlify/functions/member-push.mjs', 'netlify/functions/admin-push.mjs'])
   ok(fs.existsSync(path.join(ROOT, f)), `웹 알림 파일 있음: ${f}`);
 
+has('netlify/functions/_lib/tls-fetch.mjs', 'if (roots.some(r => issuedBy(cur, r))) {', '엔보임: 중간 인증서는 믿을 수 있는 루트까지 이어질 때만 보충');
+has('netlify/functions/_lib/nvoim.mjs', 'const res = await safeFetch(NVOIM_BASE + path,', '엔보임 접속은 중간 인증서가 빠져도 되게(safeFetch)');
 console.log('— 버전 —');
 const ver = JSON.parse(read('version.json')).version;
 ok((engine.match(/const ENGINE_VERSION = '([^']+)'/) || [])[1] === ver, `ENGINE_VERSION = version.json (${ver})`);
