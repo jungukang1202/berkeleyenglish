@@ -3,8 +3,10 @@
 // POST { action:'subscribe', who:'s'|'p', subscription }  → { ok, devices }
 // POST { action:'unsubscribe', endpoint }                  → { ok }
 // POST { action:'test', who }                              → { ok, sent }
+// POST { action:'hello' }  → 👋 그날 처음 들어오면 원장님께 알림(하루 한 번, 운영자 지시 2026-12-08)
 import { requireAuth, jsonResponse } from './_lib/auth.mjs';
 import { getVapid, getSubs, subscribe, unsubscribe, pushTo, getInbox } from './_lib/push.mjs';
+import { visitHello } from './_lib/visit.mjs';
 
 export default async (req) => {
   const auth = requireAuth(req, 'member');
@@ -27,6 +29,7 @@ export default async (req) => {
       await unsubscribe('s', u, ep); await unsubscribe('p', u, ep); // 내 기기만 지워요
       return jsonResponse({ ok: true });
     }
+    if (b.action === 'hello') return jsonResponse(await visitHello(u));
     if (b.action === 'test') {
       const r = await pushTo(who, u, who === 'p' ? '시험 알림이에요. 자녀가 공부하면 이렇게 알려 드려요 😊' : '시험 알림이에요. 공부 안내가 이렇게 와요 😊', 'test');
       return jsonResponse({ ok: r.ok > 0, sent: r.ok });
