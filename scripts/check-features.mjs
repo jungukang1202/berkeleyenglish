@@ -246,6 +246,8 @@ for (const f of ['sw.js', 'inbox.html', 'manifest.webmanifest', 'manifest-admin.
 
 has('netlify/functions/_lib/tls-fetch.mjs', 'if (roots.some(r => issuedBy(cur, r))) {', '엔보임: 중간 인증서는 믿을 수 있는 루트까지 이어질 때만 보충');
 has('netlify/functions/_lib/nvoim.mjs', 'const res = await safeFetch(NVOIM_BASE + path,', '엔보임 접속은 중간 인증서가 빠져도 되게(safeFetch)');
+has('netlify/functions/stt.mjs', "const CF_STT_MODEL = '@cf/openai/whisper-large-v3-turbo';", '서버 받아쓰기: Cloudflare 무료 Whisper 먼저 → Groq 두 모델');
+has('netlify/functions/stt.mjs', "NO_SPEECH_STRONG = 0.85", '서버 받아쓰기: 말 없음 걸러내기 기준 그대로');
 console.log('— 버전 —');
 const ver = JSON.parse(read('version.json')).version;
 ok((engine.match(/const ENGINE_VERSION = '([^']+)'/) || [])[1] === ver, `ENGINE_VERSION = version.json (${ver})`);
