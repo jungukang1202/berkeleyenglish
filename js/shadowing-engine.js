@@ -1515,10 +1515,13 @@ const STT_DEBUG = /[?&]debug=1\b/.test(location.search); // 주소 끝에 &debug
     // 따라 말하기 한 번: 평소엔 브라우저 내장 음성 인식, 이 기기에서 그게 안 되면 서버 받아쓰기.
     function runOneRecognition(onReady) {
       // '삐'는 마이크가 켜져 "🗣️ 지금 말씀하세요!"가 뜨는 순간에 나요 ("마이크 준비 중"에는 소리 없음)
-      if (__sttMode === 'server') return recordAndTranscribe(targetText, onReady, { beepOnReady: true, patient: patientFor(targetText) }).then(result => {
-        if (noteServerSTTResult(result)) result.switchedToBrowser = true;
-        return result;
-      });
+      if (__sttMode === 'server') {
+        const p = recordAndTranscribe(targetText, onReady, { beepOnReady: true, patient: patientFor(targetText) });
+        return p.then(result => {
+          if (noteServerSTTResult(result)) result.switchedToBrowser = true;
+          return result;
+        });
+      }
       return Promise.resolve(runState.stopped ? { ok: false, error: 'aborted' } : runBrowserRecognition(onReady)).then(result => {
         if (noteBrowserSTTResult(result)) result.switchedToServer = true;
         return result;
