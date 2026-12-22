@@ -150,7 +150,7 @@
   // 지금 재생 중인 카드의 '멈춤' 함수(다른 카드를 누르면 앞 카드를 완전히 멈춰 소리 겹침 방지)
   let __activeShadowStop = null;
   let __activePracticeWrap = null; // 지금 연습 중인 문장 카드 (공부 시간을 피드백/교재로 나눠 재는 데 사용)
-  const ENGINE_VERSION = '2026-11-30b'; // 배포할 때마다 바꿔서, 기기마다 최신 코드인지 화면 맨 아래에서 확인할 수 있게 합니다.
+  const ENGINE_VERSION = '2026-12-22a'; // 배포할 때마다 바꿔서, 기기마다 최신 코드인지 화면 맨 아래에서 확인할 수 있게 합니다.
   // 화면 진단 표시(주소 끝 ?debug=1): 띵동·음성이 실제로 재생됐는지/막혔는지 오른쪽 아래에 보여줍니다.
   const __DEBUG_ON = /[?&]debug=1\b/.test(location.search);
   function __dbg(msg) {
@@ -667,10 +667,20 @@ const STT_DEBUG = /[?&]debug=1\b/.test(location.search); // 주소 끝에 &debug
   let __sttNoSpeechStreak = 0;
   let __sttActive = null; // 진행 중인 서버 받아쓰기 녹음(중단 버튼용)
 
+  // 🆘 서버 받아쓰기가 사용량 한도로 바쁘면(busy), PC Chrome은 이번 접속 동안 브라우저 내장 음성 인식으로 바꿔요(2026-12-22).
+  //   기억하지 않아서 다음 접속엔 원래 방식으로 돌아가요. 바꾼 뒤에는 no-speech가 나와도 서버로 되돌리지 않아요.
+  let __sttServerBusy = false;
+  function noteServerSTTResult(result) {
+    if (!result || result.ok || !result.busy || __sttMode !== 'server') return false;
+    if (!(SpeechRecognitionCtor && isChrome && !isMobileDevice)) return false;
+    __sttServerBusy = true;
+    __sttMode = 'browser';
+    return true;
+  }
   // 브라우저 인식 결과를 기록해서, 태블릿에서 no-speech가 연달아 나오면 서버 받아쓰기로 전환합니다.
   // 전환되면 true를 돌려줍니다(화면에 안내 문구를 띄우는 데 사용).
   function noteBrowserSTTResult(result) {
-    if (__sttMode !== 'browser') return false;
+    if (__sttMode !== 'browser' || __sttServerBusy) return false;
     if (result.ok) { __sttNoSpeechStreak = 0; return false; }
     // 인식 서비스 자체가 안 되는 오류는 다시 해도 소용없으니 바로 서버 받아쓰기로 바꾸고 기억합니다.
     if (canServerSTT && ['network', 'service-not-allowed', 'language-not-supported', 'start-failed'].includes(result.error)) {
@@ -835,7 +845,7 @@ const STT_DEBUG = /[?&]debug=1\b/.test(location.search); // 주소 끝에 &debug
     try {
       const r = await fetch(STT_SERVER_ENDPOINT, { method: 'POST', headers: { 'Content-Type': type }, body });
       const data = await r.json().catch(() => ({}));
-      return r.ok ? { ok: true, data } : { ok: false, code: String(r.status), detail: data.error || '' };
+      return r.ok ? { ok: true, data } : { ok: false, code: String(r.status), detail: data.error || '', busy: !!data.busy };
     } catch (e) {
       return { ok: false, code: 'network', detail: (e && e.message) || '' };
     }
@@ -847,6 +857,8 @@ const STT_DEBUG = /[?&]debug=1\b/.test(location.search); // 주소 끝에 &debug
     const pronP = boosted && __pronWanted(targetText) ? __pronCheck(boosted, targetText) : null; // 🗣️ 받아쓰기와 동시에 발음 평가
     let res = boosted ? await __postSTT(boosted, 'audio/wav') : await __postSTT(blob, type);
     let note = boosted ? ' (소리 키움)' : '';
+    // 서버 받아쓰기 사용량이 다 찼으면(busy) 같은 녹음을 또 보내지 않아요 — 다시 보내도 한도만 더 써요(2026-12-22)
+    if (!res.ok && res.busy) return { ok: false, error: 'server-stt-failed', busy: true, code: res.code, debug: dbg + (STT_DEBUG ? ` / 서버 ${res.code} ${res.detail}${note}` : '') };
     if (!res.ok && boosted) { res = await __postSTT(blob, type); note = ' (원래 녹음 재시도)'; }
     if (!res.ok && !boosted) {
       // 원래 형식이 거부됐거나 업로드가 끊김 → WAV로 바꿔 한 번 더
@@ -1162,6 +1174,8 @@ const STT_DEBUG = /[?&]debug=1\b/.test(location.search); // 주소 끝에 &debug
   // 따라 말하기 결과가 실패일 때 화면에 보여줄 안내 문구
   function __sttFailTextBase(i, result) {
     if (result.switchedToServer) return `📱 이 기기에서는 브라우저 음성 인식이 소리를 받지 못하고 있어요(이어폰 마이크 등). 다음 차례부터 사이트가 직접 녹음해서 받아쓰는 방식으로 바꿨어요.`;
+    if (result.switchedToBrowser) return `🔄 ${i}번째 시도: 서버 받아쓰기가 지금 붐벼서, 다음 차례부터 이 브라우저(Chrome)의 음성 인식으로 바꿨어요. 계속 진행합니다.`;
+    if (result.error === 'server-stt-failed' && result.busy) return `⏳ ${i}번째 시도: 오늘 서버 받아쓰기 사용량이 다 찼어요(인터넷 문제 아님). 내일 다시 채워져요. 계속 진행합니다.`;
     if (result.error === 'server-stt-failed') return `⚠️ ${i}번째 시도: 서버 받아쓰기에 실패했어요${result.code ? ` (오류 ${result.code})` : ''}. 인터넷 연결을 확인해 주세요. 계속 진행합니다.`;
     if (result.error === 'mic-silent') return `🎙️ ${i}번째 시도: 마이크에 소리가 전혀 들어오지 않았어요. 위쪽 "🎙️ 마이크 선택"에서 헤드셋 마이크를 골라 보세요.`;
     if (result.error === 'no-speech') return `⚠️ ${i}번째 시도에서 목소리가 들리지 않았어요. "지금 말씀하세요!"가 뜬 뒤 또렷하게 말해 주세요. 계속 진행합니다.`;
@@ -1501,7 +1515,10 @@ const STT_DEBUG = /[?&]debug=1\b/.test(location.search); // 주소 끝에 &debug
     // 따라 말하기 한 번: 평소엔 브라우저 내장 음성 인식, 이 기기에서 그게 안 되면 서버 받아쓰기.
     function runOneRecognition(onReady) {
       // '삐'는 마이크가 켜져 "🗣️ 지금 말씀하세요!"가 뜨는 순간에 나요 ("마이크 준비 중"에는 소리 없음)
-      if (__sttMode === 'server') return recordAndTranscribe(targetText, onReady, { beepOnReady: true, patient: patientFor(targetText) });
+      if (__sttMode === 'server') return recordAndTranscribe(targetText, onReady, { beepOnReady: true, patient: patientFor(targetText) }).then(result => {
+        if (noteServerSTTResult(result)) result.switchedToBrowser = true;
+        return result;
+      });
       return Promise.resolve(runState.stopped ? { ok: false, error: 'aborted' } : runBrowserRecognition(onReady)).then(result => {
         if (noteBrowserSTTResult(result)) result.switchedToServer = true;
         return result;
@@ -2329,6 +2346,7 @@ const STT_DEBUG = /[?&]debug=1\b/.test(location.search); // 주소 끝에 &debug
     let result;
     if (__sttMode === 'server' || !SpeechRecognitionCtor) {
       result = await recordAndTranscribe(targetText, opts.onReady, { noBeep: !!opts.noBeep, beepOnReady: !!opts.beepOnReady, beepFn: opts.beepFn, silenceMs: opts.silenceMs, patient: opts.patient });
+      if (noteServerSTTResult(result)) result.switchedToBrowser = true;
     } else {
       if (!opts.noBeep && !opts.beepOnReady) await playBeep();
       result = await __browserRecognizeOnce(opts.onReady, Object.assign({}, opts, { target: targetText }));

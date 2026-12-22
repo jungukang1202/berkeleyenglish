@@ -248,6 +248,8 @@ has('netlify/functions/_lib/tls-fetch.mjs', 'if (roots.some(r => issuedBy(cur, r
 has('netlify/functions/_lib/nvoim.mjs', 'const res = await safeFetch(NVOIM_BASE + path,', '엔보임 접속은 중간 인증서가 빠져도 되게(safeFetch)');
 has('netlify/functions/stt.mjs', "const CF_STT_MODEL = '@cf/openai/whisper-large-v3-turbo';", '서버 받아쓰기: Cloudflare 무료 Whisper 먼저 → Groq 두 모델');
 has('netlify/functions/stt.mjs', "NO_SPEECH_STRONG = 0.85", '서버 받아쓰기: 말 없음 걸러내기 기준 그대로');
+has('netlify/functions/stt.mjs', "return json({ error: 'stt busy', busy: true }, 503);", '서버 받아쓰기: 한도면 busy(503)');
+has('js/shadowing-engine.js', 'function noteServerSTTResult(result) {', '엔진: 서버 받아쓰기 한도 → PC Chrome은 브라우저 인식으로');
 console.log('— 버전 —');
 const ver = JSON.parse(read('version.json')).version;
 ok((engine.match(/const ENGINE_VERSION = '([^']+)'/) || [])[1] === ver, `ENGINE_VERSION = version.json (${ver})`);

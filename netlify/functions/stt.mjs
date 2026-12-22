@@ -26,6 +26,7 @@ export default async (req) => {
   const groqKey = process.env.GROQ_API_KEY;
   const cfAccount = process.env.CLOUDFLARE_ACCOUNT_ID, cfToken = process.env.CLOUDFLARE_AI_TOKEN;
   const useCf = !!(cfAccount && cfToken);
+  if (!useCf) console.log(`[stt] cloudflare 열쇠 없음 (${cfAccount ? '' : 'CLOUDFLARE_ACCOUNT_ID '}${cfToken ? '' : 'CLOUDFLARE_AI_TOKEN'}) → Groq만 써요`);
   if (!groqKey && !useCf) return json({ error: 'GROQ_API_KEY not configured' }, 500);
 
   const contentType = (req.headers.get('content-type') || 'audio/webm').split(';')[0].trim();
@@ -75,7 +76,7 @@ export default async (req) => {
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  let lastStatus = 0, data = null;
+  let lastStatus = 0, data = null, allLimited = routes.length > 0;
   try {
     for (const route of routes) {
       let out;
@@ -86,8 +87,11 @@ export default async (req) => {
       }
       if (out.data) { data = out.data; break; }
       lastStatus = out.status;
+      if (out.status !== 429) allLimited = false;
       console.log(`[stt] ${route.name} HTTP ${out.status} ${String(out.why || '').replace(/\s+/g, ' ').slice(0, 200)}`);
     }
+    // 모든 길이 사용량 한도(429)면 503 + busy — 화면은 같은 녹음을 다시 보내지 않고, PC Chrome이면 브라우저 음성 인식으로 바꿔요(2026-12-22)
+    if (!data && allLimited) return json({ error: 'stt busy', busy: true }, 503);
     if (!data) return json({ error: 'stt error ' + lastStatus }, 502);
     // Whisper는 아무 말도 없는 녹음에서 "Thank you." 같은 문장을 지어내는 경우가 있어서,
     // "말소리가 없을 확률"이 높은 구간은 버립니다. 단, 멀리서 작게 말한 목소리도 이 확률이 꽤 높게 나와서,
