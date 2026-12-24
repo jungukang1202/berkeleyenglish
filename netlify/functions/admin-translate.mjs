@@ -5,12 +5,13 @@
 //   (번역하지 못한 문장은 "" — 브라우저가 구글 번역으로 한 번 더 시도합니다)
 import { requireAuth, jsonResponse } from './_lib/auth.mjs';
 import { groqChat, tokensKo } from './_lib/groq.mjs';
+import { cfChat } from './_lib/cf-ai.mjs';
 
 // 모델마다 Groq 사용 한도가 따로 — 하나가 한도에 걸리면 다음 모델이 받아요
 const MODELS = ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b'];
 const MAX_ITEMS = 40;
 
-function parseList(text, n) {
+export function parseList(text, n) {
   const t = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```$/, '').trim();
   // 1) JSON 배열
   try {
@@ -33,10 +34,10 @@ const GLOSSARY = [
   { word: 'florist', en: /\bflorists?\b/i, ko: '꽃가게 운영하는 사람',
     wrong: /플로리스트|(?:꽃집|꽃가게|화원)\s*(?:주인|사장님|사장|운영자|직원|아저씨|아주머니|아줌마)|꽃\s*장수|꽃\s*판매원/g },
 ];
-const glossaryNote = 'Always translate these words exactly like this: ' + GLOSSARY.map(g => `"${g.word}" -> "${g.ko}"`).join(', ') + '.';
+export const glossaryNote = 'Always translate these words exactly like this: ' + GLOSSARY.map(g => `"${g.word}" -> "${g.ko}"`).join(', ') + '.';
 // 받침으로 끝나는 말로 바꿨을 때 뒤 조사도 맞춰요(예요→이에요, 가→이, 를→을, 는→은, 와→과, 로→으로, 랑→이랑, 야→이야, 였→이었)
 const PARTICLE = [[/^예요/, '이에요'], [/^였/, '이었'], [/^야(?![가-힣])/, '이야'], [/^가(?![가-힣])/, '이'], [/^를/, '을'], [/^는/, '은'], [/^와/, '과'], [/^로/, '으로'], [/^랑/, '이랑'], [/^라고/, '이라고'], [/^라서/, '이라서'], [/^면/, '이면']];
-function applyGlossary(en, ko) {
+export function applyGlossary(en, ko) {
   for (const g of GLOSSARY) {
     if (!g.en.test(en) || ko.includes(g.ko)) continue;
     ko = ko.replace(new RegExp('(?:' + g.wrong.source + ')([가-힣]*)', 'g'), (m, ...rest) => {
@@ -52,7 +53,7 @@ export default async (req) => {
   if (!requireAuth(req, 'admin')) return jsonResponse({ error: 'unauthorized' }, 401);
   if (req.method !== 'POST') return jsonResponse({ error: 'method_not_allowed' }, 405);
   const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey) return jsonResponse({ error: 'GROQ_API_KEY not configured' }, 500);
+  if (!apiKey && !process.env.CLOUDFLARE_AI_TOKEN) return jsonResponse({ error: 'GROQ_API_KEY not configured' }, 500);
 
   let body; try { body = await req.json(); } catch (e) { return jsonResponse({ error: 'invalid_json' }, 400); }
   const list = (Array.isArray(body && body.sentences) ? body.sentences : []).slice(0, MAX_ITEMS).map(x => String(x || '').slice(0, 500));
@@ -71,8 +72,8 @@ export default async (req) => {
     JSON.stringify(list),
   ].join('\n');
 
-  const r = await groqChat({
-    apiKey, models: MODELS, prompt, temperature: 0.2,
+  const ask = {
+    prompt, temperature: 0.2,
     outTokens: tokensKo(list.join(' ')) / 2.2 + list.length * 6, // 한국어 번역 + JSON 따옴표
     accept: content => {
       const arr = parseList(content, list.length);
@@ -80,7 +81,10 @@ export default async (req) => {
       const ko = arr.map((x, i) => (/[가-힣]/.test(x) ? applyGlossary(list[i], x) : '')); // 한글이 없는 답은 버림 · 정해 둔 번역으로
       return ko.filter(Boolean).length >= list.length * 0.5 ? ko : null;
     },
-  });
+  };
+  // Cloudflare 먼저(2026-12-24, Groq 무료가 하루 100번으로 줄어서) → 안 되면 Groq
+  let r = await cfChat(ask);
+  if (!r.ok) r = apiKey ? await groqChat({ apiKey, models: MODELS, ...ask, timeoutMs: 9000, deadlineMs: 10000 }) : { ok: false };
   if (r.ok) return jsonResponse({ ko: r.value, model: r.model });
   if (r.rateLimited) return jsonResponse({ error: 'rate_limited', retryAfter: r.retryAfter }, 429);
   return jsonResponse({ error: 'failed' }, 502);

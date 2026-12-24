@@ -265,10 +265,9 @@ if (navigator.webdriver) { try { window.stop(); } catch (e) {} document.document
 function escapeHTML(s){ return s.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
 
 const translationCache = new Map();
-// MyMemory는 키 없이 쓰는 무료 API라 가끔 응답이 늦거나(타임아웃), 순간적으로 요청이 몰려 실패할 때가 있어요.
+// 번역은 가끔 응답이 늦거나 순간적으로 요청이 몰려 실패할 때가 있어요.
 // 그래서 한 번 실패해도 바로 포기하지 않고 몇 번 더 재시도합니다.
-// 구글 번역의 비공식 무료 엔드포인트(별도 API 키 필요 없음, client=gtx). 문장 단위 의역이
-// MyMemory보다 훨씬 자연스러워서 1순위로 사용하고, 혹시 실패하면 아래 MyMemory로 대체합니다.
+// 구글 번역의 비공식 무료 엔드포인트(별도 API 키 필요 없음, client=gtx).
 async function translateOnceGoogle(text, target, source, timeoutMs) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -288,32 +287,18 @@ async function translateOnceGoogle(text, target, source, timeoutMs) {
   }
 }
 
-// 예전에 쓰던 MyMemory 무료 번역 API. 구글 번역이 막히거나 실패했을 때만 대체용으로 사용합니다.
-async function translateOnceMyMemory(text, target, source, timeoutMs) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${source}|${target}`;
-    const resp = await fetch(url, { signal: controller.signal });
-    if (!resp.ok) throw new Error('translate HTTP ' + resp.status);
-    const data = await resp.json();
-    const translated = data && data.responseData && data.responseData.translatedText;
-    if (!translated) throw new Error('empty translation');
-    // MyMemory는 하루 무료 사용량을 넘기면 200 OK와 함께 "MYMEMORY WARNING..." 같은 문구를 번역 결과인 것처럼 돌려줘요. 이건 실제 번역이 아니므로 실패로 처리합니다.
-    if (/mymemory warning|invalid|quota/i.test(translated)) throw new Error('quota/limit response: ' + translated);
-    return translated;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
+// 로그인한 기기는 우리 서버 번역(/api/translate)을 먼저 써요. 엉뚱한 뜻이 나오던 MyMemory는 뺐어요 (운영자 지시 2026-12-24).
 async function translateOnce(text, target, source, timeoutMs) {
-  try {
-    return await translateOnceGoogle(text, target, source, timeoutMs);
-  } catch (err) {
-    console.warn('구글 번역 실패, MyMemory로 대체합니다:', err);
-    return await translateOnceMyMemory(text, target, source, timeoutMs);
+  let token = '';
+  try { token = localStorage.getItem('shadowing_member_token') || localStorage.getItem('shadowing_admin_token') || ''; } catch (e) {}
+  if (token && target === 'ko' && source === 'en') {
+    try {
+      const r = await fetch('/api/translate', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ sentences: [text] }) });
+      const d = await r.json();
+      if (r.ok && d.ko && d.ko[0]) return d.ko[0];
+    } catch (e) {}
   }
+  return await translateOnceGoogle(text, target, source, timeoutMs);
 }
 
 // 번역 span을 채워주는 공통 헬퍼. 실패하면 클릭해서 다시 시도할 수 있는 링크를 보여줍니다.

@@ -250,6 +250,8 @@ has('netlify/functions/stt.mjs', "const CF_STT_MODEL = '@cf/openai/whisper-large
 has('netlify/functions/stt.mjs', "NO_SPEECH_STRONG = 0.85", '서버 받아쓰기: 말 없음 걸러내기 기준 그대로');
 has('netlify/functions/stt.mjs', "return json({ error: 'stt busy', busy: true }, 503);", '서버 받아쓰기: 한도면 busy(503)');
 has('js/shadowing-engine.js', 'function noteServerSTTResult(result) {', '엔진: 서버 받아쓰기 한도 → PC Chrome은 브라우저 인식으로');
+has('js/shadowing-engine.js', "const KO_ENDPOINT = '/api/translate';", '한글 뜻: 서버 AI 번역(모아서) → 구글');
+has('netlify/functions/translate.mjs', "getStore('translations')", '한글 뜻: 번역 저장해 두고 늘 같은 뜻으로');
 console.log('— 버전 —');
 const ver = JSON.parse(read('version.json')).version;
 ok((engine.match(/const ENGINE_VERSION = '([^']+)'/) || [])[1] === ver, `ENGINE_VERSION = version.json (${ver})`);

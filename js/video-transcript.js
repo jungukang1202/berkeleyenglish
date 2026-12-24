@@ -449,20 +449,19 @@
     return (h ? h + ':' : '') + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
   }
 
-  // 구글 번역(무료) → 실패하면 MyMemory. shadowing.html과 같은 방식
+  // 서버 번역(/api/translate) → 실패하면 구글 번역(무료). 엉뚱한 뜻이 나오던 MyMemory는 뺐어요 (운영자 지시 2026-12-24)
   async function translate(text) {
+    try {
+      const r = await fetch('/api/translate', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (localStorage.getItem('shadowing_admin_token') || '') }, body: JSON.stringify({ sentences: [text] }) });
+      const d = await r.json();
+      if (r.ok && d.ko && d.ko[0]) return d.ko[0];
+    } catch (e) {}
     try {
       const r = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ko&dt=t&q=${encodeURIComponent(text)}`);
       if (!r.ok) throw new Error();
       const d = await r.json();
       const t = d[0].map(x => x[0]).join('');
       if (t) return t;
-    } catch (e) {}
-    try {
-      const r = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=en|ko`);
-      const d = await r.json();
-      const t = d && d.responseData && d.responseData.translatedText;
-      if (t && !/mymemory warning|quota/i.test(t)) return t;
     } catch (e) {}
     return '';
   }

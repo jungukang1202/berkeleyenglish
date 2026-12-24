@@ -41,30 +41,41 @@
     }
   }
 
-  async function translateOnceMyMemory(text, target, source, timeoutMs) {
+  // 🇰🇷 우리 서버 번역(/api/translate) — 화면에 한꺼번에 뜨는 문장들을 모아 30개씩 보내요 (운영자 지시 2026-12-24).
+  //   예전 예비 번역(MyMemory)은 엉뚱한 뜻("I got it." → "네.")이 나와서 뺐어요. 서버가 안 되면 구글 번역, 그것도 안 되면 '다시 시도'.
+  const KO_ENDPOINT = '/api/translate';
+  let __koQueue = [], __koTimer = null, __koOffUntil = 0;
+  function __koToken() { try { return localStorage.getItem('shadowing_member_token') || localStorage.getItem('shadowing_admin_token') || ''; } catch (e) { return ''; } }
+  async function __koFlush() {
+    clearTimeout(__koTimer); __koTimer = null;
+    const batch = __koQueue.splice(0, 30);
+    if (__koQueue.length) __koTimer = setTimeout(__koFlush, 0);
+    if (!batch.length) return;
+    let ko = [];
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(() => controller.abort(), 28000);
     try {
-      const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${source}|${target}`;
-      const resp = await fetch(url, { signal: controller.signal });
-      if (!resp.ok) throw new Error('translate HTTP ' + resp.status);
-      const data = await resp.json();
-      const translated = data && data.responseData && data.responseData.translatedText;
-      if (!translated) throw new Error('empty translation');
-      if (/mymemory warning|invalid|quota/i.test(translated)) throw new Error('quota/limit response: ' + translated);
-      return translated;
-    } finally {
-      clearTimeout(timer);
-    }
+      const r = await fetch(KO_ENDPOINT, { method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + __koToken() }, body: JSON.stringify({ sentences: batch.map(x => x.text) }) });
+      if (!r.ok) throw new Error('translate HTTP ' + r.status);
+      ko = (await r.json()).ko || [];
+    } catch (e) { __koOffUntil = Date.now() + 60000; } // 1분 동안은 서버에 다시 묻지 않고 구글로
+    finally { clearTimeout(timer); }
+    batch.forEach((x, i) => x.done(ko[i] || ''));
+  }
+  function translateOnServer(text) {
+    if (!__koToken() || Date.now() < __koOffUntil) return Promise.resolve('');
+    return new Promise(done => {
+      __koQueue.push({ text, done });
+      if (!__koTimer) __koTimer = setTimeout(__koFlush, 60);
+    });
   }
 
   async function translateOnce(text, target, source, timeoutMs) {
-    try {
-      return await translateOnceGoogle(text, target, source, timeoutMs);
-    } catch (err) {
-      console.warn('구글 번역 실패, MyMemory로 대체합니다:', err);
-      return await translateOnceMyMemory(text, target, source, timeoutMs);
+    if (target === 'ko' && source === 'en') {
+      const ko = await translateOnServer(text);
+      if (ko) return ko;
     }
+    return await translateOnceGoogle(text, target, source, timeoutMs);
   }
 
   async function translateText(text, target = 'ko', source = 'en', retries = 2) {
@@ -150,7 +161,7 @@
   // 지금 재생 중인 카드의 '멈춤' 함수(다른 카드를 누르면 앞 카드를 완전히 멈춰 소리 겹침 방지)
   let __activeShadowStop = null;
   let __activePracticeWrap = null; // 지금 연습 중인 문장 카드 (공부 시간을 피드백/교재로 나눠 재는 데 사용)
-  const ENGINE_VERSION = '2026-12-22a'; // 배포할 때마다 바꿔서, 기기마다 최신 코드인지 화면 맨 아래에서 확인할 수 있게 합니다.
+  const ENGINE_VERSION = '2026-12-24a'; // 배포할 때마다 바꿔서, 기기마다 최신 코드인지 화면 맨 아래에서 확인할 수 있게 합니다.
   // 화면 진단 표시(주소 끝 ?debug=1): 띵동·음성이 실제로 재생됐는지/막혔는지 오른쪽 아래에 보여줍니다.
   const __DEBUG_ON = /[?&]debug=1\b/.test(location.search);
   function __dbg(msg) {
